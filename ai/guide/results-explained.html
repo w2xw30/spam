@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Is the model good? · Sahayog AI guide</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="layout">
+<nav id="side"></nav>
+<main>
+
+<h1>Is the model good? The results in plain words</h1>
+<p class="lead">"0.45" sounds bad. This page explains what every number means, why some are low, why the model is still useful and safe, and exactly how to talk about it in your viva.</p>
+<div class="meta"><span>Read after page 6 (and again after page 8)</span><span>No code on this page</span></div>
+
+<h2>The short answer</h2>
+<div class="box ok"><span class="t">The model works and is useful. It is not highly accurate, and that is normal for this task.</span>It reliably filters out noise and finds most messages about people and damage. It is weak at telling "someone asks for help" apart from "someone offers help". The way we tested it (on a disaster it never saw) makes the numbers look lower than easier tests would, and mistakes in the dataset's own labels pull the score down further.</div>
+
+<h2>What the model is good and bad at</h2>
+<p>Tested on 11,013 real tweets from the 2015 Nepal earthquake, which the model never saw while learning:</p>
+<table>
+<tr><th>Category</th><th>Verdict</th><th>In plain words</th></tr>
+<tr><td>Not actionable (sympathy, news, chatter)</td><td><b>Good</b></td><td>When it says "ignore this", it is right 90% of the time.</td></tr>
+<tr><td>People affected (dead, injured, missing, displaced)</td><td><b>Decent</b></td><td>It finds 63% of them.</td></tr>
+<tr><td>Damage (buildings, roads)</td><td><b>Okay</b></td><td>It finds 57% of them. Many Nepal damage tweets talk about heritage sites, which training data rarely did.</td></tr>
+<tr><td>Help offered (donations, volunteers)</td><td><b>Okay</b></td><td>It finds 47%; it often confuses these with requests because both use "help".</td></tr>
+<tr><td>Request (someone needs something)</td><td><b>Weak</b></td><td>It finds 40% of requests, but most messages it calls "request" are not labelled as requests.</td></tr>
+</table>
+
+<h2>The number that matters most</h2>
+<div class="box why"><span class="t">Out of 11,013 messages, it hands a coordinator 2,929 to read, and those contain 74% of all the messages that matter.</span>Instead of reading everything, a volunteer reads about a quarter of the messages and still catches about three quarters of the important ones. That is the job Sahayog needs the model to do. ("Messages that matter" = request, people affected, or damage.)</div>
+
+<h2>Every number, listed</h2>
+<p>Keep this list for your report and viva. Each number is produced by code in this guide.</p>
+<table>
+<tr><th>Number</th><th>What it is</th><th>What it means</th><th class="n">Page</th></tr>
+<tr><td class="n">144,535</td><td>Training tweets</td><td>From 58 event groups (more than 70 disasters), none from Nepal</td><td class="n">2</td></tr>
+<tr><td class="n">11,013</td><td>Test tweets</td><td>All from the 2015 Nepal earthquake</td><td class="n">2</td></tr>
+<tr><td class="n">0 </td><td>Leaked rows</td><td>No training tweet also appears in the test set</td><td class="n">2</td></tr>
+<tr><td class="n">0.169</td><td>Baseline macro-F1</td><td>Score for "always say not actionable". The floor to beat.</td><td class="n">5</td></tr>
+<tr><td class="n">0.733</td><td>Baseline accuracy</td><td>Looks good, but the baseline knows nothing. Proof that accuracy misleads here.</td><td class="n">5</td></tr>
+<tr class="hl"><td class="n">0.453</td><td>Our macro-F1 on Nepal</td><td>2.7× the baseline, on a disaster never seen in training</td><td class="n">5, 6</td></tr>
+<tr><td class="n">0.679</td><td>Our accuracy on Nepal</td><td>Lower than the baseline's 0.733 because we chose to find rare classes</td><td class="n">5</td></tr>
+<tr class="hl"><td class="n">0.600</td><td>Our cross-validation macro-F1</td><td>Average score on held-out disasters (other than Nepal)</td><td class="n">7</td></tr>
+<tr class="hl"><td class="n">74%</td><td>Actionable recall on Nepal</td><td>Share of important messages the model flags</td><td class="n">5, 6</td></tr>
+<tr><td class="n">28%</td><td>Actionable precision on Nepal</td><td>Share of flagged messages that are labelled important (true value is higher; see label errors)</td><td class="n">5, 6</td></tr>
+<tr><td class="n">52%</td><td>Actionable recall without class weights</td><td>Why we use class weights: without them, almost half are missed</td><td class="n">5</td></tr>
+<tr><td class="n">2,929 of 11,013</td><td>Messages flagged</td><td>A coordinator reads 27% of messages instead of 100%</td><td class="n">6</td></tr>
+<tr><td class="n">92</td><td>Real requests in the Nepal test set</td><td>Very few, so the request score is unstable</td><td class="n">2</td></tr>
+<tr><td class="n">0.40 / 0.03</td><td>Request recall / precision</td><td>Finds 40% of requests; most "request" predictions are labelled otherwise</td><td class="n">6</td></tr>
+<tr><td class="n">0.610–0.625</td><td>Grid search range</td><td>All 12 settings score about the same: tuning isn't the bottleneck, data is</td><td class="n">7</td></tr>
+<tr><td class="n">505 / 505</td><td>PHP = Python</td><td>The deployed model is exactly the evaluated model</td><td class="n">9</td></tr>
+<tr><td class="n">0.03–0.06 ms</td><td>PHP prediction time</td><td>Fast enough to classify every message instantly</td><td class="n">9</td></tr>
+<tr><td class="n">23 / 23</td><td>Rule tests passing</td><td>Need type, urgency, people, place, duplicates behave as designed</td><td class="n">10</td></tr>
+</table>
+
+<h2>Why the numbers look low: four reasons</h2>
+<ol class="steps">
+<li><b>We set the hardest fair exam.</b> We tested on a disaster the model had never seen, like revising other subjects' past papers and then sitting a new one. Most student projects test on random tweets from the same disasters they trained on, which gives bigger numbers but proves less. On held-out disasters in cross-validation, our score is 0.60.</li>
+<li><b>The answer key itself has mistakes.</b> Human labels in the dataset are often wrong. <i>"Mega earthquake hits Kathmandu… Please help"</i> is labelled <code>not_actionable</code>. When the model calls it a request, the score marks the model wrong even though it is right. So the real performance is <b>better</b> than the score. Page 8's audit measures how much better.</li>
+<li><b>"Request" is tiny in the test.</b> Only 92 of 11,013 Nepal tweets are requests. A handful of errors swings the score a lot.</li>
+<li><b>We use a strict score on purpose.</b> "Accuracy" would make even a useless model look good (73%). Macro-F1 counts every category equally, so weak rare categories pull it down. That's honest, not bad.</li>
+</ol>
+
+<h2>Why it is still safe to use</h2>
+<ul>
+<li><b>It shows how sure it is.</b> Under 50% confidence → "please review" instead of a category.</li>
+<li><b>Rules catch the life-critical cases.</b> In <i>"2 people trapped… need ambulance"</i> the model was unsure of the category (damage 39% vs request 36%), but the rules still marked it CRITICAL because of "trapped".</li>
+<li><b>Humans decide.</b> Every message reaches a coordinator; the AI only orders and labels them.</li>
+<li><b>Nothing is deleted automatically</b>, even with a low trust score.</li>
+<li><b>It improves with use.</b> Coordinator corrections retrain it (page 11).</li>
+</ul>
+
+<h2>Is this good enough for the capstone?</h2>
+<p>Yes. Look at the rubric: it asks for appropriate evaluation, interpretation of results, and being able to explain and defend your approach. It never asks for a particular score. A team that reports 0.95 on an easy random split and can't explain it scores worse than a team that reports 0.45 on a hard, honest test and can explain every number.</p>
+<div class="box ok"><span class="t">Your one-paragraph story</span>"Our model clearly beats the baseline (0.45 vs 0.17 macro-F1) on a disaster it never saw, and averages 0.60 on other unseen disasters. It narrows 11,013 messages to 2,929 that contain 74% of all actionable ones. We know exactly where it's weak (telling requests apart from offers of help) and why (shared vocabulary, few examples, label noise, which our audit measured). Rules catch life-critical keywords, humans make every decision, and coordinator corrections retrain the model."</div>
+
+<h2>How it could be better (future work)</h2>
+<table>
+<tr><th>Idea</th><th>Expected effect</th><th>Effort</th></tr>
+<tr><td>Real Sahayog messages via the retraining loop</td><td>Biggest gain: the model learns how people actually write to Sahayog</td><td>Low (already built, page 11)</td></tr>
+<tr><td>Relabel the test set's obvious mistakes (with two people agreeing)</td><td>A truer score; no change to the model</td><td>Medium</td></tr>
+<tr><td>Write and label 300 Sahayog-style messages as an extra test set</td><td>Measures what really matters</td><td>Medium</td></tr>
+<tr><td>Tune settings more</td><td>Almost none (page 7 showed this)</td><td>Low, but don't bother</td></tr>
+<tr><td>A transformer model (e.g. multilingual BERT)</td><td>Probably higher scores and Nepali support, but needs a Python server/GPU and is harder to explain</td><td>High, and outside this project</td></tr>
+</table>
+
+<h2>Check your understanding</h2>
+<div class="quiz">
+<details><summary>Someone says "45% isn't good enough". What do you answer?</summary>0.45 is macro-F1, not "45% correct". It's 2.7× the baseline on a disaster the model never saw, label errors in the dataset pull it down, and the practical result is that coordinators read 27% of messages and catch 74% of what matters. Humans and safety rules cover the rest.</details>
+<details><summary>Why is our accuracy lower than the "dumb" baseline's?</summary>The baseline always says "not actionable", which is right 73% of the time and useless. Our model deliberately predicts the rare important classes, accepting some wrong guesses to find far more real ones.</details>
+<details><summary>Would more tuning fix the model?</summary>No. All 12 grid-search settings scored within 0.015 of each other. The limit is the data (style, label noise, few examples), so better data is the fix.</details>
+</div>
+
+<div class="pager"></div>
+</main>
+</div>
+<script src="assets/guide.js"></script>
+</body>
+</html>

@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>7. Compare and tune models · Sahayog AI guide</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="layout">
+<nav id="side"></nav>
+<main>
+
+<h1>7. Compare and tune models</h1>
+<p class="lead">Is Logistic Regression really the best choice? Compare it fairly with Naive Bayes and a Linear SVM using cross-validation grouped by disaster, then tune its settings with a grid search.</p>
+<div class="meta"><span>Time: about 1 week</span><span>Notebook: 07_compare.ipynb</span><span>Deadline: 20 Jan</span><span>Rubric: model comparison, cross-validation, optimisation</span></div>
+
+<h2>Why not just compare scores on Nepal?</h2>
+<p>If you try 20 settings and keep whichever scores best on the Nepal test set, you have quietly used the test set to make decisions. The final Nepal score is then optimistic: you picked the setting that got lucky on those particular 11,013 tweets. <b>The test set must be used once, at the end.</b></p>
+<p>So we need a way to compare models <i>using only training data</i>. That is cross-validation.</p>
+
+<h2>Cross-validation</h2>
+<p><b>k-fold cross-validation</b>: cut the training data into k parts (folds). Train on k−1 parts and test on the remaining one. Repeat k times so every part is the test once. Average the k scores. You get a more reliable score (and its spread) without touching the real test set.</p>
+<h3>Why GroupKFold?</h3>
+<p>Normal k-fold cuts randomly, so tweets from Hurricane Irma end up in both the training and validation parts. That is the "same disaster in train and test" problem from page 1 again. <b>GroupKFold</b> keeps every group together: we use the <code>event</code> column as the group, so each fold holds out whole disasters. Each cross-validation score then answers our real question: <i>how well does it work on disasters it has never seen?</i></p>
+
+<pre><span class="label">notebook 07 · cell 1</span><code>import sys, time
+sys.path.append("../src")
+from sahayog_text import clean_text
+
+from pathlib import Path
+import pandas as pd
+import joblib
+import matplotlib.pyplot as plt
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.pipeline import Pipeline
+from sklearn.dummy import DummyClassifier
+from sklearn.naive_bayes import ComplementNB
+from sklearn.linear_model import LogisticRegression
+from sklearn.svm import LinearSVC
+from sklearn.model_selection import GroupKFold, cross_val_score, GridSearchCV
+from sklearn.metrics import accuracy_score, f1_score
+
+FIG = Path("../reports/figures")
+train = pd.read_csv("../data/processed/train.csv")
+test = pd.read_csv("../data/processed/test_nepal.csv")
+X_train, y_train, groups = train["text"].map(clean_text), train["label"], train["event"]
+X_test, y_test = test["text"].map(clean_text), test["label"]
+
+cv = GroupKFold(n_splits=5)
+for i, (tr_idx, va_idx) in enumerate(cv.split(X_train, y_train, groups)):
+    held_out = groups.iloc[va_idx].unique()
+    print(f"fold {i}: train {len(tr_idx):6d} rows | validate {len(va_idx):6d} rows from {len(held_out):2d} events, e.g. {list(held_out[:2])}")</code></pre>
+<pre class="output"><code>fold 0: train  99457 rows | validate  45078 rows from  1 events, e.g. ['humaid_hurricane']
+fold 1: train 119664 rows | validate  24871 rows from 14 events, e.g. ['disaster_events', '2014_pakistan_floods']
+fold 2: train 119681 rows | validate  24854 rows from 14 events, e.g. ['2014_california_earthquake', '2014_chile_earthquake']
+fold 3: train 119657 rows | validate  24878 rows from 15 events, e.g. ['hurricane_irma', '2014-2015_worldwide_landslides']
+fold 4: train 119681 rows | validate  24854 rows from 14 events, e.g. ['2014_philippines_typhoon-hagupit', '2013_pakistan_earthquake']</code></pre>
+<p>Folds are not equal in size because events are different sizes, and the big HumAID hurricane group (45,078 tweets) sits in one fold by itself. That's fine.</p>
+
+<h2>The candidates</h2>
+<table>
+<tr><th>Model</th><th>How it works (intuition)</th><th>Strengths</th><th>Weaknesses</th></tr>
+<tr><td><b>Baseline</b></td><td>Always predicts the most common class</td><td>Shows the floor</td><td>Useless by design</td></tr>
+<tr><td><b>Naive Bayes</b> (ComplementNB)</td><td>Counts how often each word appears in each class and combines these probabilities, assuming words are independent ("naive"). ComplementNB is a variant designed for imbalanced text data.</td><td>Extremely fast; a classic text baseline</td><td>The independence assumption is wrong ("death toll" words are not independent); probabilities are poorly calibrated</td></tr>
+<tr><td><b>Logistic Regression</b></td><td>Weighted sum of features per class → softmax probabilities (page 1)</td><td>Strong on text, real probabilities, easy to explain, easy to export</td><td>Linear: can't learn complex word interactions</td></tr>
+<tr><td><b>Linear SVM</b> (LinearSVC)</td><td>Also a weighted sum per class, but trained to put the widest possible <b>margin</b> between classes instead of producing probabilities</td><td>Often the most accurate linear text model</td><td>No probabilities, so no confidence to show coordinators (needed for the "low confidence → human review" rule)</td></tr>
+</table>
+
+<h2>Compare them</h2>
+<p><code>cross_val_score</code> does the whole k-fold loop for you. <code>n_jobs=-1</code> uses all CPU cores. This cell takes a few minutes.</p>
+<pre><span class="label">notebook 07 · cell 2</span><code>def make_vec():
+    return TfidfVectorizer(ngram_range=(1, 2), min_df=2, max_features=50000, sublinear_tf=True)
+
+candidates = {
+    "Baseline (most frequent)": DummyClassifier(strategy="most_frequent"),
+    "Naive Bayes": ComplementNB(),
+    "Logistic Regression": LogisticRegression(max_iter=3000, class_weight="balanced"),
+    "Linear SVM": LinearSVC(class_weight="balanced"),
+}
+rows = []
+for name, clf in candidates.items():
+    pipe = Pipeline([("tfidf", make_vec()), ("clf", clf)])
+    t0 = time.time()
+    scores = cross_val_score(pipe, X_train, y_train, groups=groups, cv=cv, scoring="f1_macro", n_jobs=-1)
+    pipe.fit(X_train, y_train)                    # final fit on all training data
+    p = pipe.predict(X_test)                      # Nepal: for the report only, not for choosing
+    rows.append({"model": name,
+                 "cv_macro_f1": round(scores.mean(), 3), "cv_std": round(scores.std(), 3),
+                 "nepal_macro_f1": round(f1_score(y_test, p, average="macro"), 3),
+                 "nepal_accuracy": round(accuracy_score(y_test, p), 3),
+                 "seconds": round(time.time() - t0)})
+results = pd.DataFrame(rows)
+results</code></pre>
+<pre class="output"><code>                      model  cv_macro_f1  cv_std  nepal_macro_f1  nepal_accuracy  seconds
+0  Baseline (most frequent)        0.144   0.013           0.169           0.733       15
+1               Naive Bayes        0.561   0.061           0.440           0.647       14
+2       Logistic Regression        0.600   0.030           0.453           0.679       37
+3                Linear SVM        0.590   0.046           0.453           0.713       30</code></pre>
+
+<pre><span class="label">notebook 07 · cell 3</span><code>ax = results.set_index("model")[["cv_macro_f1", "nepal_macro_f1"]].plot.barh(
+    figsize=(8, 3.8), color=["#2a6f97", "#e07a5f"])
+ax.set_xlabel("macro-F1 (higher is better)")
+ax.invert_yaxis()
+ax.legend(["cross-validation (unseen disasters)", "Nepal test"])
+for side in ["top", "right"]:
+    ax.spines[side].set_visible(False)
+plt.tight_layout()
+plt.savefig(FIG / "model_comparison.png", dpi=130)
+plt.show()</code></pre>
+<figure><img class="chart" src="img/model_comparison.png" alt="Bar chart of macro-F1 for four models. Baseline about 0.14 to 0.17; Naive Bayes 0.56 CV and 0.44 Nepal; Logistic Regression 0.60 CV and 0.45 Nepal; Linear SVM 0.59 CV and 0.45 Nepal."></figure>
+
+<h3>How to read this</h3>
+<ul>
+<li><b>All three real models crush the baseline</b> (about 0.14 → 0.56–0.60).</li>
+<li><b>Logistic Regression has the best cross-validation score</b> (0.600) <i>and</i> the smallest spread across folds (±0.030), so it is the most consistent from disaster to disaster.</li>
+<li><b>Linear SVM is close</b> (0.590) and has higher accuracy on Nepal, but no probabilities.</li>
+<li><b>Every model drops on Nepal</b> compared to cross-validation. The drop is about the same for all models, which suggests it comes from the data (Nepal's label mix and label noise, page 8) rather than from one model's weakness.</li>
+</ul>
+<div class="box ok"><span class="t">Decision: Logistic Regression</span>Best and most stable cross-validation score, gives probabilities (needed for confidence and human review), simple to explain, and simple to run in PHP. Write this reasoning in your report as a table plus 3 sentences.</div>
+
+<h2>Tune the settings: grid search</h2>
+<p>Settings you choose before training are called <b>hyperparameters</b> (as opposed to the weights, which training learns). Ours:</p>
+<ul>
+<li><code>C</code>: how strongly the model is held back from extreme weights (<b>regularisation</b>). Small C = simpler model, less overfitting. Large C = fits training data more closely.</li>
+<li><code>ngram_range</code>: single words only, or words + pairs.</li>
+<li><code>max_features</code>: vocabulary size.</li>
+</ul>
+<p><code>GridSearchCV</code> tries every combination (2 × 2 × 3 = 12), cross-validates each, and keeps the best. In a Pipeline, settings are named <code>step__parameter</code> (two underscores). We use 3 folds here to save time. This cell takes 3–6 minutes.</p>
+<pre><span class="label">notebook 07 · cell 4</span><code>pipe = Pipeline([("tfidf", TfidfVectorizer(min_df=2, sublinear_tf=True)),
+                 ("clf", LogisticRegression(max_iter=3000, class_weight="balanced"))])
+grid = {
+    "tfidf__ngram_range": [(1, 1), (1, 2)],
+    "tfidf__max_features": [20000, 50000],
+    "clf__C": [0.3, 1.0, 3.0],
+}
+t0 = time.time()
+search = GridSearchCV(pipe, grid, cv=GroupKFold(n_splits=3), scoring="f1_macro", n_jobs=-1)
+search.fit(X_train, y_train, groups=groups)
+print(f"grid search took {time.time() - t0:.0f} s")
+
+table = pd.DataFrame(search.cv_results_)[["params", "mean_test_score", "std_test_score"]]
+print(table.sort_values("mean_test_score", ascending=False).head(6).to_string())
+print("BEST:", search.best_params_, round(search.best_score_, 3))</code></pre>
+<pre class="output"><code>grid search took 75 s
+                                                                        params  mean_test_score  std_test_score
+7  {'clf__C': 1.0, 'tfidf__max_features': 50000, 'tfidf__ngram_range': (1, 2)}         0.625473        0.012100
+1  {'clf__C': 0.3, 'tfidf__max_features': 20000, 'tfidf__ngram_range': (1, 2)}         0.623274        0.013057
+5  {'clf__C': 1.0, 'tfidf__max_features': 20000, 'tfidf__ngram_range': (1, 2)}         0.622553        0.014309
+3  {'clf__C': 0.3, 'tfidf__max_features': 50000, 'tfidf__ngram_range': (1, 2)}         0.622524        0.011839
+0  {'clf__C': 0.3, 'tfidf__max_features': 20000, 'tfidf__ngram_range': (1, 1)}         0.622260        0.017148
+2  {'clf__C': 0.3, 'tfidf__max_features': 50000, 'tfidf__ngram_range': (1, 1)}         0.621899        0.017130
+BEST: {'clf__C': 1.0, 'tfidf__max_features': 50000, 'tfidf__ngram_range': (1, 2)} 0.625</code></pre>
+<div class="box why"><span class="t">An honest result: tuning barely matters here</span>All 12 combinations score between 0.610 and 0.625, a range smaller than the spread between folds, which is smaller than the spread between folds. The best setting is exactly what we already used. That is a real finding, not a failure: it tells you the model is <b>not sensitive</b> to these settings, and that improvements must come from <b>better data</b> (more Sahayog-style messages, cleaner labels), not from tuning. Say exactly that in your report. It shows you understand what the numbers mean.</div>
+
+<h2>Save the final model</h2>
+<pre><span class="label">notebook 07 · cell 5</span><code>best = search.best_estimator_            # already refitted on all training data
+p = best.predict(X_test)
+print("final model on Nepal: accuracy", round(accuracy_score(y_test, p), 3),
+      " macro-F1", round(f1_score(y_test, p, average="macro"), 3))
+joblib.dump(best, "../models/category_model.joblib")</code></pre>
+<pre class="output"><code>final model on Nepal: accuracy 0.679  macro-F1 0.453</code></pre>
+<p>We look at the Nepal score <b>once</b>, after choosing. This is the number you report.</p>
+<div class="box idea"><span class="t">Why 0.625 here but 0.600 in the comparison?</span>The grid search used 3 folds and the comparison used 5, so the held-out groups are different (e.g. which fold the huge hurricane group lands in). Cross-validation scores are only comparable when computed on the same folds. That's why the comparison table (same 5 folds for every model) is the one to use for choosing between models.</div>
+
+<h2>Check your understanding</h2>
+<div class="quiz">
+<details><summary>Why can't we choose settings by looking at the Nepal test score?</summary>Choosing by test score makes the test set part of the training process. The reported score becomes optimistic because we selected whatever happened to work on those tweets. Cross-validation on training data keeps the test set as a fair, final exam.</details>
+<details><summary>What does GroupKFold do differently from normal KFold, and why do we need it?</summary>It never splits a group (here: a disaster) across training and validation. Each fold validates on whole unseen disasters, matching Sahayog's real use and preventing event-specific words from inflating the score.</details>
+<details><summary>What is a hyperparameter? Give two examples from our model.</summary>A setting chosen before training rather than learned: C (regularisation strength) and ngram_range (single words vs pairs). max_features too.</details>
+<details><summary>What does the regularisation parameter C control?</summary>How much the model is penalised for large weights. Smaller C forces smaller, smoother weights (less overfitting, maybe underfitting); larger C lets it fit training data more closely.</details>
+<details><summary>Why choose Logistic Regression over Linear SVM when their scores are so close?</summary>LR had the best and most stable cross-validation score, and it gives probabilities, which Sahayog needs to show confidence and send uncertain cases to humans. It is also simpler to export and explain.</details>
+<details><summary>All models dropped on Nepal compared to cross-validation. What does that suggest?</summary>The drop is similar for every model, so it's likely caused by the Nepal data itself (different class mix, very few requests, label noise) rather than by one algorithm. Page 8 examines this with real examples.</details>
+</div>
+
+<h2>Checklist</h2>
+<ul class="checklist">
+<li><label><input type="checkbox"> Comparison table + chart for 4 models saved</label></li>
+<li><label><input type="checkbox"> Grid search run, and I can explain why tuning changed little</label></li>
+<li><label><input type="checkbox"> Final model saved to <code>models/category_model.joblib</code></label></li>
+<li><label><input type="checkbox"> I can explain cross-validation and GroupKFold on a whiteboard</label></li>
+</ul>
+
+<div class="pager"></div>
+</main>
+</div>
+<script src="assets/guide.js"></script>
+</body>
+</html>

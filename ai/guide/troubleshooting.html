@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Troubleshooting · Sahayog AI guide</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="layout">
+<nav id="side"></nav>
+<main>
+
+<h1>Troubleshooting</h1>
+<p class="lead">Every error you're likely to hit while following this guide, what it means, and how to fix it. Plus how to read any error message and how to ask for help well.</p>
+
+<h2>How to read an error (a traceback)</h2>
+<p>When Python fails, it prints a <b>traceback</b>. Read it <b>from the bottom up</b>:</p>
+<pre class="output"><code>Traceback (most recent call last):
+  File "...\notebooks\03_eda.ipynb", cell 4, line 2, in &lt;module&gt;
+    print(train.groupby("category")["n_words"].describe())
+          ~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "...\pandas\core\frame.py", line 13788, in groupby
+    ...
+KeyError: 'category'</code></pre>
+<ol>
+<li><b>Last line = what went wrong.</b> <code>KeyError: 'category'</code>: we asked for a column called "category" and it doesn't exist (in our data it's called "label").</li>
+<li><b>The first line that points to your own file = where.</b> Lines inside <code>pandas\…</code> or <code>sklearn\…</code> are library internals; skip them. Look for your notebook or your <code>.py</code> file.</li>
+<li><b>Fix the cause in your code</b>, not in the library.</li>
+</ol>
+<p>This exact error happened while this guide was being written. Errors are normal; reading them calmly is the skill.</p>
+
+<h2>Setup and environment</h2>
+<table>
+<tr><th>You see</th><th>Cause</th><th>Fix</th></tr>
+<tr><td><code>ModuleNotFoundError: No module named 'pandas'</code> (or sklearn)</td><td>The notebook or terminal is using a different Python, not <code>.venv</code></td><td>Terminal: run <code>.venv\Scripts\Activate.ps1</code> first. Jupyter / VS Code: pick the <code>.venv</code> kernel. Check with <code>import sys; print(sys.executable)</code>.</td></tr>
+<tr><td><code>running scripts is disabled on this system</code></td><td>PowerShell blocks activation scripts</td><td><code>Set-ExecutionPolicy -Scope CurrentUser RemoteSigned</code>, then activate again</td></tr>
+<tr><td><code>'jupyter' is not recognized</code></td><td>venv not activated</td><td>Activate, or run <code>.venv\Scripts\jupyter lab</code></td></tr>
+<tr><td><code>ModuleNotFoundError: No module named 'sahayog_text'</code></td><td>Python can't find <code>src</code></td><td>Make sure the cell has <code>sys.path.append("../src")</code> and your notebook is inside <code>ai\notebooks\</code></td></tr>
+<tr><td>Changes to <code>sahayog_text.py</code> are ignored</td><td>Python imports a module once per kernel</td><td>Restart the kernel (Kernel → Restart)</td></tr>
+</table>
+
+<h2>Files, paths and text encoding</h2>
+<table>
+<tr><th>You see</th><th>Cause</th><th>Fix</th></tr>
+<tr><td><code>FileNotFoundError: ... '../data/processed/train.csv'</code></td><td>Either page 2 hasn't been run yet, or the notebook isn't in <code>ai\notebooks\</code></td><td>Run <code>from pathlib import Path; print(Path.cwd())</code>. It should end in <code>ai\notebooks</code>. Run notebook 02 first.</td></tr>
+<tr><td><code>UnicodeDecodeError: 'charmap' codec can't decode…</code></td><td>Opened a file without UTF-8 on Windows</td><td>Add <code>encoding="utf-8"</code> to <code>open(...)</code>, <code>read_csv</code>, <code>to_csv</code></td></tr>
+<tr><td><code>UnicodeEncodeError</code> when <i>printing</i> in a terminal script</td><td>The Windows console can't show some characters</td><td>Run scripts with <code>python -X utf8 script.py</code></td></tr>
+<tr><td>Text shows <code>â€¦</code> or <code>���</code></td><td>The original tweets were saved with broken encoding (not your bug)</td><td>Ignore; <code>clean_text</code> removes them</td></tr>
+</table>
+
+<h2>pandas</h2>
+<table>
+<tr><th>You see</th><th>Cause</th><th>Fix</th></tr>
+<tr><td><code>KeyError: 'some_column'</code></td><td>Column name typo, or the column was never created</td><td><code>print(df.columns.tolist())</code></td></tr>
+<tr><td><code>ValueError: The truth value of a Series is ambiguous</code></td><td>Used <code>and</code> / <code>or</code> with columns</td><td>Use <code>&amp;</code> / <code>|</code> with brackets: <code>df[(a == 1) &amp; (b == 2)]</code></td></tr>
+<tr><td><code>SettingWithCopyWarning</code> / changes not saved</td><td>Changed a filtered slice of a DataFrame</td><td>Add <code>.copy()</code> when filtering: <code>sub = df[mask].copy()</code></td></tr>
+<tr><td>Numbers slightly different from the guide</td><td>Different random sample or library version</td><td>Check <code>random_state</code> values and versions (page 0). Tiny differences in time or the 3rd decimal are fine.</td></tr>
+</table>
+
+<h2>scikit-learn and training</h2>
+<table>
+<tr><th>You see</th><th>Cause</th><th>Fix</th></tr>
+<tr><td><code>ConvergenceWarning: lbfgs failed to converge</code></td><td>Optimiser stopped before finishing</td><td>Use <code>max_iter=3000</code> as in the guide</td></tr>
+<tr><td><code>ValueError: ... expected 50000 features, got ...</code></td><td>The vectorizer was fitted again on different data, or you mixed two vectorizers</td><td>Fit once on training data; use <code>transform</code> for everything else. Using a Pipeline avoids this.</td></tr>
+<tr><td><code>ValueError: Found input variables with inconsistent numbers of samples</code></td><td>X and y have different lengths (often after filtering only one)</td><td>Filter the DataFrame, then take X and y from the same filtered DataFrame</td></tr>
+<tr><td><code>MemoryError</code> or the kernel dies</td><td><code>.toarray()</code> on the full TF-IDF matrix (58 GB!)</td><td>Only call <code>.toarray()</code> on a few rows: <code>X[:5].toarray()</code></td></tr>
+<tr><td>Grid search takes forever</td><td>Many combinations × folds</td><td>Use <code>n_jobs=-1</code>; 3 folds; fewer values. Close other programs.</td></tr>
+<tr><td><code>UndefinedMetricWarning: Precision is ill-defined</code></td><td>A model never predicted some class (e.g. the dummy baseline)</td><td>Expected for the baseline; the score for that class is 0</td></tr>
+</table>
+
+<h2>Jupyter</h2>
+<table>
+<tr><th>Problem</th><th>Fix</th></tr>
+<tr><td>Strange errors about variables that "should" exist</td><td>Cells ran out of order. Kernel → Restart Kernel and Run All Cells.</td></tr>
+<tr><td>A cell shows <code>[*]</code> for a long time</td><td>It is still running (training, grid search). Wait, or Kernel → Interrupt.</td></tr>
+<tr><td>Chart doesn't appear</td><td>Make sure the cell ends with <code>plt.show()</code></td></tr>
+<tr><td>Lost work</td><td>Save often (<kbd>Ctrl</kbd>+<kbd>S</kbd>) and commit to Git after each page</td></tr>
+</table>
+
+<h2>PHP</h2>
+<table>
+<tr><th>You see</th><th>Cause</th><th>Fix</th></tr>
+<tr><td><code>'php' is not recognized</code></td><td>PHP isn't on PATH in this terminal</td><td>Use XAMPP's full path: <code>C:\xampp\php\php.exe php/parity_test.php</code></td></tr>
+<tr><td><code>Model file not found</code> / <code>Cannot open ...places.csv</code></td><td>Export not done yet, or files in the wrong folder</td><td>Run notebook 09 (model) and 10 (places). Files must be in <code>ai\models\</code>.</td></tr>
+<tr><td><code>Allowed memory size of ... exhausted</code></td><td>Server memory limit below ~30 MB</td><td>Raise <code>memory_limit</code> in <code>php.ini</code> (128M is plenty)</td></tr>
+<tr><td>Parity test: <code>CLEAN MISMATCH</code></td><td>PHP and Python cleaning differ</td><td>Compare the two printed strings; check the regex patterns line by line against page 4 and 9</td></tr>
+<tr><td>Parity test: label mismatches only</td><td>Class order or an old JSON file</td><td>Re-export (notebook 09) and re-run; never hard-code the class list</td></tr>
+<tr><td><code>JsonException: Syntax error</code></td><td>Model JSON file is incomplete or corrupted</td><td>Re-export it; check the file is about 3.6 MB</td></tr>
+<tr><td>API returns HTML instead of JSON</td><td>A PHP warning was printed before the JSON</td><td>Look at the HTML; fix the warning. On the server, set <code>display_errors=Off</code> and check the error log.</td></tr>
+</table>
+
+<h2>How to ask for help (and get a useful answer)</h2>
+<p>Whether you ask a teammate, your module leader, or Claude, include these four things:</p>
+<ol>
+<li><b>What you were doing</b>: "Page 7, notebook 07, cell 4 (grid search)".</li>
+<li><b>The full error</b>: copy the whole traceback, not just the last line.</li>
+<li><b>The code of that cell</b>, exactly as you ran it.</li>
+<li><b>What you already tried.</b></li>
+</ol>
+<div class="box idea"><span class="t">Before asking: the 5-minute routine</span>1. Read the last line of the error. 2. Find your line in the traceback. 3. Check this page. 4. Restart the kernel and run all cells. 5. Compare your code with the guide's character by character. Most problems end at step 3 or 5.</div>
+
+<div class="pager"></div>
+</main>
+</div>
+<script src="assets/guide.js"></script>
+</body>
+</html>

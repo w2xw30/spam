@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>10. Rules: need, urgency, place · Sahayog AI guide</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="layout">
+<nav id="side"></nav>
+<main>
+
+<h1>10. Rules: need type, urgency, people, place, duplicates</h1>
+<p class="lead">The ML model says <i>what kind</i> of message it is. Simple, transparent rules add the details a responder needs: what is needed, how urgent, how many people, where, and whether it was already reported.</p>
+<div class="meta"><span>Time: about 1 week</span><span>Notebook: 10_places.ipynb + PHP</span><span>Deadline: 20 Jan</span><span>Rubric: combination of multiple techniques, complex end-to-end workflow</span></div>
+
+<h2>Why rules and not more ML?</h2>
+<ul>
+<li><b>No labelled data exists</b> for "need type" or "urgency" in our datasets. ML needs labels; rules don't.</li>
+<li><b>Safety:</b> "trapped" must <i>always</i> be critical. A rule guarantees it; a model only makes it likely.</li>
+<li><b>Transparency:</b> every rule output comes with its reason ("CRITICAL because of 'trapped'").</li>
+</ul>
+<div class="box warn"><span class="t">Label it honestly</span>In your report and slides, call these <b>rule-based</b> or <b>keyword and pattern matching</b>, never "AI predicts urgency". Combining a learned model with rules is a legitimate and common design ("hybrid system"), and saying so clearly earns marks.</div>
+
+<h2>Part 1: The places list (Python)</h2>
+<p>To recognise "Barhabise" in a message and put a pin on the map, we need every local level in Nepal with coordinates. The file <code>data/raw/geo/nepal-municipalities.geojson</code> has the boundary shape of each one. We turn each shape into one point.</p>
+<p><b>GeoJSON</b> stores a polygon as a list of <code>[longitude, latitude]</code> points around its edge (note the order: longitude first!). A simple centre point is the average of those points. It isn't the exact centre of the area, but it lands inside the municipality for normal shapes, which is all a map pin needs.</p>
+<pre><span class="label">notebook 10 · cell 1</span><code>import json
+from collections import Counter
+from pathlib import Path
+import pandas as pd
+
+with open("../data/raw/geo/nepal-municipalities.geojson", encoding="utf-8") as f:
+    geo = json.load(f)
+print("features:", len(geo["features"]))
+print(geo["features"][0]["properties"])
+print(Counter(ft["properties"]["LEVEL"] for ft in geo["features"]))</code></pre>
+<pre class="output"><code>features: 766
+{'id': None, 'F_ID': 104, 'N_ID': 'bhaktapur-bhaktapur', 'NAME': 'Bhaktapur', 'LEVEL': 'Nagarpalika', 'DISTRICT': 'Bhaktapur'}
+Counter({'Gaunpalika': 482, 'Nagarpalika': 246, 'Upamahanagarpalika': 13, 'national-park': 9, 'Mahanagarpalika': 3, 'wildlife-reserve
+': 3, 'wildlife-reserve': 3, 'hunting-reserve': 2, 'gaupaika': 2, None: 1, 'hungint-reserve': 1, 'maha Nagarpalika': 1})</code></pre>
+<p>Real data is messy even here: <code>'wildlife-reserve\n'</code> (a stray newline), <code>'hungint-reserve'</code> and <code>'gaupaika'</code> (typos), and one shape with <code>None</code> for everything except its district. We skip the nameless shape, clean the level names, and keep national parks and reserves because people do report incidents from them.</p>
+<pre><span class="label">notebook 10 · cell 2</span><code>def outer_ring(geometry):
+    if geometry["type"] == "Polygon":
+        return geometry["coordinates"][0]
+    # MultiPolygon: several pieces; use the piece with the most points (the main one)
+    return max((poly[0] for poly in geometry["coordinates"]), key=len)
+
+LEVEL_FIX = {"gaupaika": "Gaunpalika", "maha Nagarpalika": "Mahanagarpalika", "hungint-reserve": "hunting-reserve"}
+rows = []
+for ft in geo["features"]:
+    p = ft["properties"]
+    if not p["NAME"]:                      # one shape in Rupandehi has no name at all: skip it
+        print("skipped nameless shape in", p["DISTRICT"])
+        continue
+    ring = outer_ring(ft["geometry"])
+    level = p["LEVEL"].strip()
+    rows.append({
+        "name": p["NAME"].strip(),
+        "level": LEVEL_FIX.get(level, level),
+        "district": p["DISTRICT"].strip(),
+        "lng": round(sum(pt[0] for pt in ring) / len(ring), 5),
+        "lat": round(sum(pt[1] for pt in ring) / len(ring), 5),
+    })
+places = pd.DataFrame(rows)[["name", "level", "district", "lat", "lng"]]
+print(places["level"].value_counts().to_dict())
+print(places[places["name"].isin(["Barhabise", "Gorkha", "Kathmandu"])])
+print("names shared by 2+ places:", places["name"].duplicated(keep=False).sum())
+places.to_csv("../models/places.csv", index=False, encoding="utf-8")</code></pre>
+<pre class="output"><code>skipped nameless shape in Rupandehi
+{'Gaunpalika': 484, 'Nagarpalika': 246, 'Upamahanagarpalika': 13, 'national-park': 9, 'wildlife-reserve': 6, 'Mahanagarpalika': 4, 'hunting-reserve': 3}
+          name            level        district       lat       lng
+2    Kathmandu  Mahanagarpalika       Kathmandu  27.71286  85.32602
+183     Gorkha      Nagarpalika          Gorkha  27.96492  84.58519
+224  Barhabise      Nagarpalika  Sindhupalchowk  27.82076  85.90577
+names shared by 2+ places: 77</code></pre>
+<p>Count them: 484 + 246 + 13 + 4 = <b>747 local levels</b>, plus 18 parks and reserves. Nepal officially has 753 local levels, so this map is slightly out of date (a few were created or merged later). Write that down as a known limitation: a message from one of the missing places gets "location unknown", and a coordinator calls back.</p>
+<p>Sanity check: Kathmandu at 27.71°N 85.33°E is right. <b>77 places share a name</b> with another (e.g. "Annapurna" exists in both Kaski and Myagdi). The matcher must handle that, using the district if the message mentions it.</p>
+<div class="box idea"><span class="t">Check it on a map</span>Paste a few lat/lng pairs into openstreetmap.org (search box: <code>27.82076, 85.90577</code>). Barhabise should appear in Sindhupalchok. Checking 3–4 points by eye takes two minutes and catches swapped lat/lng, the most common mistake.</div>
+<p>Licence: the GeoJSON is from the <code>mesaugat/geoJSON-Nepal</code> project (MIT licence). Cite it.</p>
+
+<h2>Part 2: The rules engine (PHP)</h2>
+<p>All rules work on the <b>cleaned</b> text from page 9 (lowercase, no punctuation), so "TRAPPED!!!" and "trapped" match the same way. Create <code>ai/php/SahayogRules.php</code>:</p>
+<pre><span class="label">file php/SahayogRules.php</span><code>&lt;?php
+declare(strict_types=1);
+
+/**
+ * Rule-based extractors that sit on top of the ML classifier.
+ * These are NOT machine learning: say so in the report.
+ */
+final class SahayogRules
+{
+    /** need type =&gt; keywords (matched as whole words or phrases on cleaned text) */
+    public const NEED_KEYWORDS = [
+        'rescue'  =&gt; ['trapped', 'stuck', 'buried', 'rubble', 'collapsed', 'under debris', 'stranded',
+                      'cannot get out', 'rescue', 'rescued', 'save us', 'helicopter', 'chopper', 'choppers',
+                      'bachau', 'thichiyeko', 'pasyo'],
+        'medical' =&gt; ['injured', 'injury', 'bleeding', 'ambulance', 'hospital', 'doctor', 'medicine',
+                      'unconscious', 'broken', 'pregnant', 'fracture', 'first aid', 'ghaite', 'aushadhi'],
+        'food'    =&gt; ['food', 'hungry', 'rice', 'eat', 'ration', 'starving', 'khana', 'bhok'],
+        'water'   =&gt; ['water', 'drinking', 'thirsty', 'pani'],
+        'shelter' =&gt; ['tent', 'tents', 'shelter', 'tarpaulin', 'blanket', 'blankets', 'homeless',
+                      'house destroyed', 'sleeping outside', 'tripal', 'baas'],
+    ];
+
+    private const CRITICAL_WORDS = ['trapped', 'buried', 'unconscious', 'bleeding', 'not breathing',
+                                    'drowning', 'under debris', 'dying', 'not rescued', 'bachau', 'thichiyeko'];
+    private const HIGH_WORDS = ['injured', 'urgent', 'emergency', 'ambulance', 'pregnant', 'baby',
+                                'elderly', 'no food', 'no water', 'asap', 'ghaite'];
+
+    private const NUMBER_WORDS = ['one' =&gt; 1, 'two' =&gt; 2, 'three' =&gt; 3, 'four' =&gt; 4, 'five' =&gt; 5,
+        'six' =&gt; 6, 'seven' =&gt; 7, 'eight' =&gt; 8, 'nine' =&gt; 9, 'ten' =&gt; 10, 'twenty' =&gt; 20,
+        'fifty' =&gt; 50, 'hundred' =&gt; 100, 'ek' =&gt; 1, 'dui' =&gt; 2, 'tin' =&gt; 3, 'char' =&gt; 4, 'panch' =&gt; 5];
+
+    private const PEOPLE_NOUNS = 'people|persons|person|jana|family|families|children|kids|members|households|villagers|students';
+
+    private array $places = [];    // list of ['name','district','lat','lng','key']
+    private array $districts = []; // lowercase district =&gt; true
+
+    public function __construct(string $placesCsv)
+    {
+        $fh = fopen($placesCsv, 'r');
+        if ($fh === false) {
+            throw new RuntimeException("Cannot open $placesCsv");
+        }
+        $header = fgetcsv($fh, escape: '');
+        while (($row = fgetcsv($fh, escape: '')) !== false) {
+            $r = array_combine($header, $row);
+            $r['key'] = SahayogClassifier::clean($r['name']);
+            $this-&gt;places[] = $r;
+            $this-&gt;districts[SahayogClassifier::clean($r['district'])] = true;
+        }
+        fclose($fh);
+    }
+
+    /** true if $phrase appears as whole word(s) in cleaned $text */
+    private static function has(string $clean, string $phrase): bool
+    {
+        return preg_match('~\b' . preg_quote($phrase, '~') . '\b~', $clean) === 1;
+    }
+
+    /** @return string[] e.g. ['rescue','medical'] */
+    public function needTypes(string $clean): array
+    {
+        $found = [];
+        foreach (self::NEED_KEYWORDS as $need =&gt; $words) {
+            foreach ($words as $w) {
+                if (self::has($clean, $w)) {
+                    $found[] = $need;
+                    break;
+                }
+            }
+        }
+        return $found;
+    }
+
+    public function peopleCount(string $clean): ?int
+    {
+        $num = '(\d{1,4}|' . implode('|', array_keys(self::NUMBER_WORDS)) . ')';
+        if (preg_match_all('~\b' . $num . '\s+(?:\w+\s+)?(?:' . self::PEOPLE_NOUNS . ')\b~', $clean, $m)) {
+            $total = 0;
+            foreach ($m[1] as $n) {
+                $total = max($total, ctype_digit($n) ? (int) $n : self::NUMBER_WORDS[$n]);
+            }
+            return $total &gt; 0 ? $total : null;
+        }
+        return null;
+    }
+
+    /** CRITICAL / HIGH / MEDIUM / LOW plus the reasons, so humans can check */
+    public function urgency(string $clean, string $mlLabel, array $needs, ?int $people): array
+    {
+        $reasons = [];
+        foreach (self::CRITICAL_WORDS as $w) {
+            if (self::has($clean, $w)) { $reasons[] = "keyword '$w'"; }
+        }
+        if ($reasons) {
+            return ['level' =&gt; 'CRITICAL', 'reasons' =&gt; $reasons];
+        }
+        foreach (self::HIGH_WORDS as $w) {
+            if (self::has($clean, $w)) { $reasons[] = "keyword '$w'"; }
+        }
+        if (in_array('medical', $needs, true)) { $reasons[] = 'medical need'; }
+        if ($people !== null &amp;&amp; $people &gt;= 10) { $reasons[] = "$people people"; }
+        if ($reasons) {
+            return ['level' =&gt; 'HIGH', 'reasons' =&gt; $reasons];
+        }
+        if (in_array($mlLabel, ['request', 'people_affected'], true) || $needs) {
+            return ['level' =&gt; 'MEDIUM', 'reasons' =&gt; ["category $mlLabel"]];
+        }
+        return ['level' =&gt; 'LOW', 'reasons' =&gt; ['no urgent signal']];
+    }
+
+    /**
+     * Find a local level named in the text. Exact match first, then 1-typo match
+     * for names of 6+ letters. If several places share the name, prefer the one
+     * whose district is also mentioned.
+     */
+    public function place(string $clean): ?array
+    {
+        $tokens = explode(' ', $clean);
+        $phrases = [];
+        $n = count($tokens);
+        for ($size = 3; $size &gt;= 1; $size--) {           // longest names first
+            for ($i = 0; $i + $size &lt;= $n; $i++) {
+                $phrases[] = implode(' ', array_slice($tokens, $i, $size));
+            }
+        }
+        $mentionedDistricts = array_filter($tokens, fn($t) =&gt; isset($this-&gt;districts[$t]));
+
+        $candidates = [];
+        foreach ($phrases as $ph) {
+            foreach ($this-&gt;places as $p) {
+                if ($p['key'] === $ph) {
+                    $candidates[] = $p + ['match' =&gt; 'exact'];
+                }
+            }
+            if ($candidates) break;
+        }
+        if (!$candidates) {
+            foreach ($phrases as $ph) {
+                if (strlen($ph) &lt; 6) continue;
+                foreach ($this-&gt;places as $p) {
+                    if (abs(strlen($p['key']) - strlen($ph)) &lt;= 1 &amp;&amp; levenshtein($p['key'], $ph) === 1) {
+                        $candidates[] = $p + ['match' =&gt; 'fuzzy'];
+                    }
+                }
+                if ($candidates) break;
+            }
+        }
+        if (!$candidates) {
+            return null;
+        }
+        foreach ($candidates as $c) {
+            if (in_array(SahayogClassifier::clean($c['district']), $mentionedDistricts, true)) {
+                return $c;
+            }
+        }
+        $c = $candidates[0];
+        if (count($candidates) &gt; 1) {
+            $c['match'] .= ' (ambiguous: ' . count($candidates) . ' places share this name)';
+        }
+        return $c;
+    }
+
+    /** cosine similarity of two TF-IDF vectors (both already L2-normalised) */
+    public static function cosine(array $a, array $b): float
+    {
+        $dot = 0.0;
+        foreach ($a as $term =&gt; $v) {
+            if (isset($b[$term])) {
+                $dot += $v * $b[$term];
+            }
+        }
+        return $dot;
+    }
+
+    /**
+     * Two reports describe the same incident if ALL of these hold:
+     * same place, at least one shared need (or both have none), close in time, similar text.
+     * Each report: ['vector' =&gt; array, 'place' =&gt; ?string, 'needs' =&gt; string[], 'time' =&gt; unix seconds]
+     */
+    public static function isDuplicate(array $a, array $b, float $minSimilarity = 0.2, int $maxHours = 6): bool
+    {
+        if ($a['place'] === null || $a['place'] !== $b['place']) {
+            return false;                                   // unknown or different place: never merge
+        }
+        $sharedNeed = array_intersect($a['needs'], $b['needs']) || (!$a['needs'] &amp;&amp; !$b['needs']);
+        if (!$sharedNeed) {
+            return false;
+        }
+        if (abs($a['time'] - $b['time']) &gt; $maxHours * 3600) {
+            return false;
+        }
+        return self::cosine($a['vector'], $b['vector']) &gt;= $minSimilarity;
+    }
+}
+</code></pre>
+
+<h3>How each rule works</h3>
+<table>
+<tr><th>Method</th><th>Technique</th><th>Notes</th></tr>
+<tr><td><code>needTypes()</code></td><td>Keyword lists per need, matched as whole words with <code>\b…\b</code></td><td>A message can have several needs. "rescue" in a message adds the rescue need even though the ML model links the word to help_offered (page 8). A few romanised Nepali words (bachau = save us, ghaite = injured, khana = food, pani = water) are included because they cost nothing; this is not Nepali language support.</td></tr>
+<tr><td><code>peopleCount()</code></td><td>Regular expression: a number (digits or a number word) followed by a people word, optionally with one word in between ("20 <i>elderly</i> people")</td><td>Takes the largest number found. "road blocked in 2 places" correctly gives nothing.</td></tr>
+<tr><td><code>urgency()</code></td><td>Ordered checks: critical keywords → high keywords / medical need / 10+ people → actionable category → low</td><td>Always returns its reasons. "not rescued" was added after the error analysis on page 8 found <i>"survivors in Melamchi not rescued yet… need 3 choppers"</i>.</td></tr>
+<tr><td><code>place()</code></td><td>Exact match of 3-, 2- then 1-word phrases against place names; then <b>fuzzy match</b> with 1 typo allowed for names of 6+ letters</td><td>Longest first, so "Madhyapur Thimi" beats "Thimi". If several places share the name, prefers one whose district is mentioned; otherwise marks it ambiguous. No match → "location unknown, call back".</td></tr>
+<tr><td><code>isDuplicate()</code></td><td>Same place + shared need + within 6 hours + text similarity ≥ 0.2</td><td>Explained in Part 4.</td></tr>
+</table>
+
+<h3>Levenshtein distance (fuzzy matching)</h3>
+<p>The <b>Levenshtein distance</b> between two words is the minimum number of single-letter edits (insert, delete, replace) to turn one into the other. "barhabse" → "barhabise" needs 1 insertion, so distance = 1. PHP has it built in: <code>levenshtein("barhabse", "barhabise")</code> returns 1. We allow distance 1 only for names of 6+ letters; for short names, 1 edit turns one real place into another too easily.</p>
+
+<h2>Part 3: Test the rules</h2>
+<p>Rules are code, so they get unit tests, just like the Java team's JUnit tests. Create <code>ai/php/rules_test.php</code>:</p>
+<pre><span class="label">file php/rules_test.php</span><code>&lt;?php
+// Run from the ai folder:  php php/rules_test.php
+declare(strict_types=1);
+require __DIR__ . '/SahayogClassifier.php';
+require __DIR__ . '/SahayogRules.php';
+
+$model = new SahayogClassifier(__DIR__ . '/../models/sahayog_model.json');
+$rules = new SahayogRules(__DIR__ . '/../models/places.csv');
+$c = fn(string $t): string =&gt; SahayogClassifier::clean($t);
+
+$pass = 0;
+$fail = 0;
+function check(string $name, mixed $got, mixed $want): void
+{
+    global $pass, $fail;
+    if ($got === $want) {
+        $pass++;
+    } else {
+        $fail++;
+        echo "FAIL $name\n  got:  " . json_encode($got) . "\n  want: " . json_encode($want) . "\n";
+    }
+}
+
+// need types
+check('needs rescue+medical', $rules-&gt;needTypes($c('2 people trapped under a collapsed house, need ambulance')), ['rescue', 'medical']);
+check('needs food+water+shelter', $rules-&gt;needTypes($c('We need food, drinking water and tents')), ['food', 'water', 'shelter']);
+check('needs rescue (choppers)', $rules-&gt;needTypes($c('Survivors not rescued yet. Need 3 choppers please')), ['rescue']);
+check('needs none', $rules-&gt;needTypes($c('Praying for Nepal')), []);
+// people count
+check('people digits', $rules-&gt;peopleCount($c('2 people trapped')), 2);
+check('people words', $rules-&gt;peopleCount($c('three children are missing')), 3);
+check('people jana', $rules-&gt;peopleCount($c('5 jana ghaite')), 5);
+check('people families', $rules-&gt;peopleCount($c('food for 50 families in Gorkha')), 50);
+check('people adjective', $rules-&gt;peopleCount($c('20 elderly people stuck')), 20);
+check('people none', $rules-&gt;peopleCount($c('road blocked in 2 places')), null);
+// urgency
+check('urgency critical', $rules-&gt;urgency($c('2 people trapped'), 'request', ['rescue'], 2)['level'], 'CRITICAL');
+check('urgency critical (not rescued)', $rules-&gt;urgency($c('survivors not rescued yet'), 'damage', ['rescue'], null)['level'], 'CRITICAL');
+check('urgency high', $rules-&gt;urgency($c('injured man needs help'), 'request', ['medical'], null)['level'], 'HIGH');
+check('urgency medium', $rules-&gt;urgency($c('we need tents'), 'request', ['shelter'], null)['level'], 'MEDIUM');
+check('urgency low', $rules-&gt;urgency($c('praying for nepal'), 'not_actionable', [], null)['level'], 'LOW');
+// places
+check('place exact', $rules-&gt;place($c('house collapsed in Barhabise'))['name'] ?? null, 'Barhabise');
+check('place typo', $rules-&gt;place($c('house collapsed in Barhabse'))['name'] ?? null, 'Barhabise');
+check('place two words', $rules-&gt;place($c('flooding in Madhyapur Thimi'))['name'] ?? null, 'Madhyapur Thimi');
+check('place district decides', $rules-&gt;place($c('Annapurna rural municipality, Myagdi'))['district'] ?? null, 'Myagdi');
+check('place none', $rules-&gt;place($c('need help please')), null);
+// duplicates
+$report = function (string $text, int $minutes) use ($model, $rules, $c): array {
+    $clean = $c($text);
+    return ['vector' =&gt; $model-&gt;vectorise($clean), 'place' =&gt; $rules-&gt;place($clean)['name'] ?? null,
+            'needs' =&gt; $rules-&gt;needTypes($clean), 'time' =&gt; $minutes * 60];
+};
+$a = $report('2 people trapped in collapsed house in Barhabise need ambulance', 0);
+$b = $report('Two people trapped under house Barhabise, please send ambulance', 40);
+$d = $report('Need food in Barhabise', 50);
+$e = $report('Two people trapped under house Barhabise, please send ambulance', 60 * 30);
+check('duplicate: same incident', SahayogRules::isDuplicate($a, $b), true);
+check('not duplicate: different need', SahayogRules::isDuplicate($a, $d), false);
+check('not duplicate: 30 hours later', SahayogRules::isDuplicate($a, $e), false);
+
+echo "\n$pass passed, $fail failed\n";
+</code></pre>
+<pre><span class="label">PowerShell</span><code>php php/rules_test.php</code></pre>
+<pre class="output"><code>23 passed, 0 failed</code></pre>
+<p>When you change a keyword list later, run the tests again. When a coordinator reports a message the rules got wrong, add it as a new test case first, then fix the rule. That is test-driven development.</p>
+
+<h2>Part 4: Duplicate detection</h2>
+<p>In a disaster, the same incident is reported many times by different people. Sahayog should show "1 incident, reported 5 times", not 5 separate tasks.</p>
+<h3>Cosine similarity</h3>
+<p>Each message already has a TF-IDF vector (page 4). The <b>cosine similarity</b> of two vectors measures how much they point in the same direction: 1 = same words in the same proportions, 0 = no words in common. Because our vectors are already normalised to length 1, cosine similarity is just the dot product: multiply matching entries and add them up. That's the 8-line <code>cosine()</code> method.</p>
+<pre><span class="label">file php/similarity_demo.php</span><code>&lt;?php
+// Run from the ai folder:  php php/similarity_demo.php
+declare(strict_types=1);
+require __DIR__ . '/SahayogClassifier.php';
+require __DIR__ . '/SahayogRules.php';
+
+$model = new SahayogClassifier(__DIR__ . '/../models/sahayog_model.json');
+$vec = fn(string $t): array =&gt; $model-&gt;vectorise(SahayogClassifier::clean($t));
+
+$pairs = [
+    ['2 people trapped in collapsed house in Barhabise need ambulance',
+     'Two people trapped under house Barhabise, please send ambulance'],
+    ['We need food and tents for 50 families in Gorkha',
+     'Gorkha: 50 families have no food or tents, please help'],
+    ['Need water in Bhaktapur', 'Need food in Bhaktapur'],
+    ['We need food and tents for 50 families in Gorkha',
+     '2 people trapped in collapsed house in Barhabise need ambulance'],
+];
+foreach ($pairs as [$a, $b]) {
+    printf("%.2f  %s\n      %s\n", SahayogRules::cosine($vec($a), $vec($b)), $a, $b);
+}
+</code></pre>
+<pre class="output"><code>0.46  2 people trapped in collapsed house in Barhabise need ambulance
+      Two people trapped under house Barhabise, please send ambulance
+0.21  We need food and tents for 50 families in Gorkha
+      Gorkha: 50 families have no food or tents, please help
+0.14  Need water in Bhaktapur
+      Need food in Bhaktapur
+0.04  We need food and tents for 50 families in Gorkha
+      2 people trapped in collapsed house in Barhabise need ambulance</code></pre>
+<p>What these numbers teach you:</p>
+<ul>
+<li>Real duplicates get 0.46 and 0.21; unrelated reports get 0.04. But 0.21 is lower than you might expect, because <b>place names and numbers are not in the model's vocabulary</b> (they never appeared often enough in world tweets), so "Gorkha" and "50" add nothing.</li>
+<li>"Need water" vs "need food" in the same place scores 0.14. Similar words, different incident.</li>
+<li>So text similarity alone is not enough. <code>isDuplicate()</code> requires <b>all four</b>: same place (from the place matcher), a shared need (from the need rules), within 6 hours, and similarity ≥ 0.2.</li>
+</ul>
+<div class="box why"><span class="t">Choosing the threshold</span>0.2 was chosen by looking at example pairs like these. For the report, do it properly: write 30 pairs of messages (15 true duplicates, 15 not), compute their similarity, and pick the threshold that separates them best. Show it as a small table or chart. And remember: merging is a <b>suggestion</b> to the coordinator ("possible duplicate of #123"), who can undo it.</div>
+
+<h2>Part 5: One endpoint for everything</h2>
+<p>The hotline screen in the Java Relief Desk and the website both need the full picture. <code>ai/php/analyse.php</code> combines the classifier and all the rules:</p>
+<pre><span class="label">file php/analyse.php</span><code>&lt;?php
+// POST /api/analyse   body: {"text": "..."}   -&gt;   everything the AI knows about one message
+declare(strict_types=1);
+require __DIR__ . '/SahayogClassifier.php';
+require __DIR__ . '/SahayogRules.php';
+
+header('Content-Type: application/json; charset=utf-8');
+
+function fail(int $status, string $message): never
+{
+    http_response_code($status);
+    echo json_encode(['error' =&gt; $message]);
+    exit;
+}
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    fail(405, 'Use POST');
+}
+$body = json_decode(file_get_contents('php://input'), true);
+$text = is_array($body) ? trim((string) ($body['text'] ?? '')) : '';
+if ($text === '' || mb_strlen($text) &gt; 2000) {
+    fail(422, 'text is required (1 to 2000 characters)');
+}
+
+try {
+    $model = new SahayogClassifier(__DIR__ . '/../models/sahayog_model.json');
+    $rules = new SahayogRules(__DIR__ . '/../models/places.csv');
+
+    $clean = SahayogClassifier::clean($text);
+    $ml = $model-&gt;predict($text);
+    $needs = $rules-&gt;needTypes($clean);
+    $people = $rules-&gt;peopleCount($clean);
+    $place = $rules-&gt;place($clean);
+
+    echo json_encode([
+        'category' =&gt; $ml['label'],
+        'confidence' =&gt; $ml['confidence'],
+        'needs_review' =&gt; $ml['confidence'] &lt; 0.5,
+        'why' =&gt; array_column($ml['top_words'], 0),
+        'needs' =&gt; $needs,
+        'people' =&gt; $people,
+        'urgency' =&gt; $rules-&gt;urgency($clean, $ml['label'], $needs, $people),
+        'place' =&gt; $place === null ? null : [
+            'name' =&gt; $place['name'], 'district' =&gt; $place['district'],
+            'lat' =&gt; (float) $place['lat'], 'lng' =&gt; (float) $place['lng'], 'match' =&gt; $place['match'],
+        ],
+        'model_version' =&gt; $ml['model_version'],
+    ], JSON_PRETTY_PRINT);
+} catch (Throwable $e) {
+    error_log('analyse error: ' . $e-&gt;getMessage());
+    fail(500, 'AI unavailable');
+}
+</code></pre>
+<pre><span class="label">PowerShell · from the ai folder, with php -S localhost:8000 -t php running</span><code>'{"text": "2 people trapped under a collapsed house in Barhabise, Sindhupalchok. Need ambulance!"}' | Out-File -Encoding ascii body.json
+curl.exe -s -X POST http://localhost:8000/analyse.php -H "Content-Type: application/json" --data-binary "@body.json"</code></pre>
+<pre class="output"><code>{
+    "category": "damage",
+    "confidence": 0.3948,
+    "needs_review": true,
+    "why": ["collapsed", "house", "under", "house in", "people trapped"],
+    "needs": ["rescue", "medical"],
+    "people": 2,
+    "urgency": {
+        "level": "CRITICAL",
+        "reasons": ["keyword 'trapped'"]
+    },
+    "place": {
+        "name": "Barhabise",
+        "district": "Sindhupalchowk",
+        "lat": 27.82076,
+        "lng": 85.90577,
+        "match": "exact"
+    },
+    "model_version": "v1-2026-11-30"
+}</code></pre>
+<p>That is the full example from the team brief, produced by your own code. The ML category is unsure (and <code>needs_review</code> is true), but the rules still mark it CRITICAL with the reason, find the rescue and medical needs, count 2 people, and locate Barhabise. A coordinator sees all of it at a glance.</p>
+
+<h2>Check your understanding</h2>
+<div class="quiz">
+<details><summary>Why are need type and urgency rule-based instead of ML?</summary>There is no labelled data for them, and safety-critical words like "trapped" must always trigger a high priority, which rules guarantee. Rules also explain themselves. We describe them honestly as rule-based.</details>
+<details><summary>What is Levenshtein distance? Why only allow it for longer names?</summary>The minimum number of single-letter insertions, deletions or substitutions to turn one string into another. For short names, one edit can turn one real place into a different real place, causing wrong matches.</details>
+<details><summary>Why isn't cosine similarity alone enough to detect duplicates?</summary>Different incidents can use similar words ("need water in X" vs "need food in X"), and place names and numbers are not in the vocabulary. Combining similarity with same place, shared need and a time window makes merges much safer.</details>
+<details><summary>What happens when two places share a name?</summary>The matcher prefers the one whose district is mentioned in the message. If no district is mentioned, it returns the first match marked "ambiguous", so the coordinator knows to check.</details>
+<details><summary>Why do the rules work on cleaned text?</summary>So capital letters, punctuation and links don't break matching ("TRAPPED!!!" = "trapped"), and so the rules see exactly the same words as the model.</details>
+</div>
+
+<h2>Checklist</h2>
+<ul class="checklist">
+<li><label><input type="checkbox"> <code>models/places.csv</code> built, and 3 points checked on a map</label></li>
+<li><label><input type="checkbox"> <code>rules_test.php</code>: all tests pass</label></li>
+<li><label><input type="checkbox"> Duplicate threshold checked on 30 written pairs</label></li>
+<li><label><input type="checkbox"> <code>/api/analyse</code> handed to the web and Java teams</label></li>
+<li><label><input type="checkbox"> Report section: "rule-based components", described honestly</label></li>
+</ul>
+
+<div class="pager"></div>
+</main>
+</div>
+<script src="assets/guide.js"></script>
+</body>
+</html>

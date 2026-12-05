@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Start here · Sahayog AI guide</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="layout">
+<nav id="side"></nav>
+<main>
+
+<h1>Sahayog AI module: the plan</h1>
+<p class="lead">A complete, hands-on guide to building the AI part of Sahayog from zero. You will learn each idea, type each piece of code yourself, and check your output against real results.</p>
+<div class="meta"><span>For: the head of the AI module</span><span>Level: first ML project</span><span>Assumes: basic Python, NumPy, pandas, school maths</span></div>
+
+<h2>What you are building</h2>
+<p>In a disaster, responders get thousands of messages. Most are noise ("praying for Nepal"). A few are someone asking for help. Sahayog's AI reads each message and turns it into structured information a coordinator can act on:</p>
+<pre class="output"><code>IN : "2 people trapped under a collapsed house in Barhabise, Sindhupalchok. Need ambulance!"
+
+OUT: category  = damage (ML, 39% sure; second guess: request 36%)
+     why       = collapsed, house, under, house in, people trapped
+     needs     = rescue, medical            (rules)
+     people    = 2                          (rules)
+     urgency   = CRITICAL because "trapped" (rules)
+     place     = Barhabise, Sindhupalchowk, 27.82, 85.91   (place matching)</code></pre>
+<p>This output is real. It came from the exact code in this guide. Notice the ML model was unsure here, but the rules still caught that it is critical. That is the design: <b>ML sorts the flood of messages; simple rules catch the life-and-death details; a human makes the final call.</b></p>
+
+<h2>The pieces</h2>
+<div class="flow"><span>Message arrives</span><i>→</i><span>Clean the text</span><i>→</i><span><b>ML classifier</b>: category + confidence + why</span><i>→</i><span><b>Rules</b>: need type, urgency, people, place</span><i>→</i><span>Duplicate check</span><i>→</i><span>Trust score</span><i>→</i><span>Coordinator decides</span><i>→</i><span>Corrections retrain the model</span></div>
+<table>
+<tr><th>Piece</th><th>Type</th><th>Where it runs</th><th>Page</th></tr>
+<tr><td>Category classifier (5 classes)</td><td><b>Machine learning</b>: TF-IDF + Logistic Regression</td><td>Trained in Python, runs in PHP</td><td>2–9</td></tr>
+<tr><td>Need type (rescue, medical, food, water, shelter)</td><td>Keyword rules</td><td>PHP</td><td>10</td></tr>
+<tr><td>Urgency (critical / high / medium / low)</td><td>Rules</td><td>PHP</td><td>10</td></tr>
+<tr><td>People count, place name</td><td>Pattern matching, fuzzy matching</td><td>PHP</td><td>10</td></tr>
+<tr><td>Duplicate detection</td><td>Cosine similarity on the TF-IDF vectors</td><td>PHP</td><td>10</td></tr>
+<tr><td>Trust score</td><td>Weighted signals; later ML on coordinator labels</td><td>PHP</td><td>11</td></tr>
+<tr><td>Retraining from coordinator corrections</td><td>Machine learning loop</td><td>Python</td><td>11</td></tr>
+</table>
+<div class="box why"><span class="t">Be honest about what is ML</span>Only the classifier (and later the retrained trust model) is machine learning. The rest is rules. That is fine, and normal in real systems, but always call it what it is. Examiners respect honesty and punish overclaiming.</div>
+
+<h2>The key decisions (and why)</h2>
+<table>
+<tr><th>Decision</th><th>Why</th></tr>
+<tr><td><b>English text only</b></td><td>The labelled data that exists is English. Nepali support would need us to write and label our own data, which is a large job on its own.</td></tr>
+<tr><td><b>Train on 70+ other disasters, test on the 2015 Nepal earthquake</b></td><td>The model never sees a single Nepal tweet while learning. If it still works on Nepal, that proves it would work on the <i>next</i> disaster. This is a stronger claim than testing on random tweets.</td></tr>
+<tr><td><b>Two datasets: CrisisBench + HumAID</b></td><td>Both are real tweets labelled by humans, published by QCRI. HumAID has cleaner, more consistent labels and adds about 76,000 tweets.</td></tr>
+<tr><td><b>5 categories</b>, not 16</td><td>Some original labels are tiny or mean nearly the same thing. Five groups match what a responder needs: <code>request</code>, <code>people_affected</code>, <code>damage</code>, <code>help_offered</code>, <code>not_actionable</code>.</td></tr>
+<tr><td><b>Drop one source (crisislext6)</b></td><td>Its 50,000 tweets were only labelled "relevant / not relevant", so tweets about deaths ended up marked "not actionable". That teaches the model the wrong thing. You will see this yourself on page 2.</td></tr>
+<tr><td><b>The model runs inside PHP</b></td><td>The student server has no Python. We train in Python, save the numbers to a JSON file, and PHP does the same maths. A test proves both give identical answers.</td></tr>
+</table>
+
+<h2>Real results you will reproduce</h2>
+<table>
+<tr><th>What</th><th class="n">Score</th><th>Meaning</th></tr>
+<tr><td>"Always guess the most common class" baseline, Nepal</td><td class="n">macro-F1 0.17</td><td>The score to beat. Any real model must be far above this.</td></tr>
+<tr class="hl"><td>Our model, cross-validation on unseen disasters</td><td class="n">macro-F1 0.60</td><td>How well it works on a disaster it never saw, averaged over 5 tests</td></tr>
+<tr class="hl"><td>Our model, Nepal 2015 test set</td><td class="n">macro-F1 0.45</td><td>Lower, partly because Nepal's labels are noisy (page 8 shows real examples)</td></tr>
+<tr><td>Finds actionable messages (request / people / damage), Nepal</td><td class="n">recall 0.74</td><td>Of every 100 messages that matter, it flags about 74</td></tr>
+<tr><td>PHP vs Python agreement</td><td class="n">504 / 504</td><td>Identical labels; probabilities match to 0.00005</td></tr>
+<tr><td>Prediction time in PHP</td><td class="n">0.06 ms</td><td>Fast enough to run on every message instantly</td></tr>
+</table>
+<p>Not sure what these numbers mean, or whether they're good? Read <a href="results-explained.html">Is the model good? The results in plain words</a> after page 6. It lists every number and how to talk about it.</p>
+<div class="box warn"><span class="t">"Doesn't have to be perfect, but has to work"</span>These numbers are honest, not impressive. Text classification of noisy tweets is hard; published research on these same datasets reports similar difficulty when testing on a new event. Your viva story is: <i>it clearly beats the baseline, it works on a disaster it never saw, we know exactly where it fails and why, and humans stay in control.</i> That story wins marks.</div>
+
+<h2>Roadmap and deadlines</h2>
+<table>
+<tr><th>Deadline</th><th>Pages to finish</th><th>What you show</th></tr>
+<tr><td><b>14 Dec</b> progress meeting</td><td>0, 1, 2, 3</td><td>Clean data, EDA charts and observations, frozen objectives</td></tr>
+<tr><td><b>28 Dec</b> progress demo</td><td>4, 5, 6, 9</td><td><b>The MVP:</b> type a message on the website, see the category and confidence. Java gets it from the PHP API.</td></tr>
+<tr><td><b>20 Jan</b> fourth meeting</td><td>7, 8, 10</td><td>Model comparison, explanations, error analysis, rules, duplicates</td></tr>
+<tr><td><b>2 Feb</b> pre-defence</td><td>11, 12</td><td>Trust score, retraining loop, user test, report draft</td></tr>
+<tr><td><b>28 Feb</b> final</td><td>12</td><td>Scripted demo, viva practice</td></tr>
+</table>
+<p>The 28 Dec demo is the important one; after that, everything is improvement.</p>
+
+<h3>Week by week</h3>
+<p>About 1–2 hours a day. If a week slips, protect the 28 Dec MVP first: pages 2, 4, 5 and 9 are the core; everything else can move.</p>
+<table>
+<tr><th>Week</th><th>Do</th><th>You have at the end</th></tr>
+<tr><td>1 · 1–7 Dec</td><td>Pages 0, 1; skim the Toolkit; start page 2</td><td>Working setup, toy model understood</td></tr>
+<tr><td>2 · 8–14 Dec</td><td>Finish page 2, page 3; agree objectives (table on page 6) with the team</td><td><b>14 Dec meeting:</b> clean data, EDA charts, objectives</td></tr>
+<tr><td>3 · 15–21 Dec</td><td>Pages 4, 5</td><td>First trained model, saved</td></tr>
+<tr><td>4 · 22–28 Dec</td><td>Page 6; page 9 together with the web team (API + live suggestion)</td><td><b>28 Dec demo:</b> type a message → category on the website and in Java</td></tr>
+<tr><td>5 · 29 Dec–4 Jan</td><td>Page 7; read "Is the model good?"</td><td>Model comparison, tuning result</td></tr>
+<tr><td>6 · 5–11 Jan</td><td>Page 8; do the 50-row audit with a teammate</td><td>Explanations, error analysis, audit %</td></tr>
+<tr><td>7 · 12–20 Jan</td><td>Page 10 (places, rules, duplicates); hand <code>/api/analyse</code> to the teams</td><td><b>20 Jan meeting:</b> full AI pipeline</td></tr>
+<tr><td>8 · 21–27 Jan</td><td>Page 11 (trust score, retraining); agree trust signals with PHP/Java teams</td><td>Trust score and retraining loop working</td></tr>
+<tr><td>9 · 28 Jan–2 Feb</td><td>Page 12: user test, README, report chapter draft</td><td><b>2 Feb pre-defence:</b> results + report draft</td></tr>
+<tr><td>10–13 · 3–28 Feb</td><td>Fix feedback, finish report, rehearse demo 3×, record backup video, practise viva questions with teammates</td><td><b>28 Feb final</b></td></tr>
+</table>
+
+<h2>Your project folder</h2>
+<pre><code>D:\Herald\Ekya\ai\
+├── .venv\                 Python environment (already created)
+├── data\
+│   ├── raw\               downloaded datasets (already downloaded, never edit)
+│   └── processed\         clean CSVs you create on page 2
+├── notebooks\             your Jupyter notebooks, one per page
+├── src\
+│   └── sahayog_text.py    shared text-cleaning function (page 4)
+├── models\                saved model + exported JSON (pages 5, 9)
+├── php\                   PHP classes you hand to the web team (pages 9–11)
+├── reports\figures\       charts for your report
+└── guide\                 this guide</code></pre>
+
+<h2>How to use this guide</h2>
+<ol class="steps">
+<li><b>Read the idea first.</b> Every page starts with the concept in plain words, with a tiny example you can check by hand.</li>
+<li><b>Type the code yourself.</b> Don't just copy-paste whole blocks. Type it, or at least paste one cell at a time and read every line. Each line is explained.</li>
+<li><b>Compare your output.</b> Dashed boxes show the real output. Yours should match (tiny differences in timing are fine).</li>
+<li><b>Answer the questions.</b> Each page ends with questions an examiner might ask. Try to answer before opening the answer.</li>
+<li><b>Tick the checklist.</b> Your ticks are saved in your browser, and finished pages get a ✓ in the sidebar.</li>
+</ol>
+<div class="box ok"><span class="t">Everything here has been run</span>Every code cell in this guide was run in order on a clean copy of the project, and every output box shows the real result. The PHP files were tested too: parity test PASS, 23 of 23 rule tests pass. Tested copies of the finished <code>.php</code> and <code>.py</code> files are in <code>guide/code/</code>. Use them to compare against <i>after</i> you've written your own, not instead of writing your own.</div>
+<div class="box idea"><span class="t">When you get stuck</span>
+<ul>
+<li><b>A line of code you don't understand</b> (lambda, zip, <code>.map</code>, <code>argsort</code>, a PHP closure…): look it up in the <a href="toolkit.html">Toolkit</a>.</li>
+<li><b>An error message</b>: <a href="troubleshooting.html">Troubleshooting</a> lists the likely ones and shows how to read any error.</li>
+<li><b>A word you don't know</b>: the <a href="glossary.html">Glossary</a>.</li>
+<li><b>Still stuck</b>: ask a teammate, your module leader, or Claude, with the full error and the cell that caused it.</li>
+</ul></div>
+
+<h2>Rubric coverage (Concepts and Technologies of AI)</h2>
+<table>
+<tr><th>Rubric item</th><th>Where you cover it</th></tr>
+<tr><th colspan="2">A. Essential</th></tr>
+<tr><td>Clear problem and objective</td><td>This page, page 12</td></tr>
+<tr><td>Real or realistic dataset</td><td>Page 2 (CrisisBench + HumAID, human-labelled real tweets)</td></tr>
+<tr><td>Data preparation and basic EDA</td><td>Pages 2, 3</td></tr>
+<tr><td>At least one appropriate ML model</td><td>Page 5</td></tr>
+<tr><td>Model training and prediction</td><td>Page 5</td></tr>
+<tr><td>Appropriate model evaluation</td><td>Page 6</td></tr>
+<tr><td>Interpretation of results</td><td>Pages 6, 8</td></tr>
+<tr><td>End-to-end working solution</td><td>Pages 9–10 (message → prediction on the website)</td></tr>
+<tr><td>Demonstrable prototype</td><td>Page 9 (live API), page 12 (demo script)</td></tr>
+<tr><td>Explain and defend approach</td><td>Quiz on every page, page 12</td></tr>
+<tr><th colspan="2">B. Expected</th></tr>
+<tr><td>More than one model / comparison</td><td>Page 7 (baseline, Naive Bayes, Logistic Regression, Linear SVM)</td></tr>
+<tr><td>Feature engineering / preprocessing</td><td>Page 4 (cleaning, n-grams, TF-IDF)</td></tr>
+<tr><td>Cross-validation / model improvement</td><td>Page 7 (GroupKFold by disaster, GridSearchCV)</td></tr>
+<tr><td>Meaningful visualisation</td><td>Pages 3, 6, 7</td></tr>
+<tr><td>User-facing interface</td><td>Page 9 (website + Java Relief Desk)</td></tr>
+<tr><td>Model integrated into a workflow</td><td>Pages 9–11</td></tr>
+<tr><td>Documentation and reproducibility</td><td>Page 0 (requirements.txt), page 12 (README)</td></tr>
+<tr><td>Deployed / accessible</td><td>Page 9 (runs on the student server)</td></tr>
+<tr><th colspan="2">C. Advanced</th></tr>
+<tr><td>Interactive prediction system</td><td>Page 9 (live suggestion as you type)</td></tr>
+<tr><td>API / system integration</td><td>Page 9 (<code>/api/classify</code> used by PHP and Java)</td></tr>
+<tr><td>Real-time / continuously updated data</td><td>Page 11 (retraining from coordinator corrections)</td></tr>
+<tr><td>Advanced model optimisation</td><td>Page 7 (grid search with grouped cross-validation)</td></tr>
+<tr><td>Interpretability / explainability</td><td>Page 8 (top words per class and per prediction)</td></tr>
+<tr><td>More complex end-to-end AI workflow</td><td>Pages 9–11</td></tr>
+<tr><td>Combination of multiple techniques</td><td>Pages 10–11 (ML + rules + similarity + scoring)</td></tr>
+</table>
+
+<h2>Before you start</h2>
+<ul class="checklist">
+<li><label><input type="checkbox"> I have read this page and understand the 6 key decisions</label></li>
+<li><label><input type="checkbox"> I told the team the AI plan changed: English only, 5 categories, trained on world data and tested on Nepal</label></li>
+<li><label><input type="checkbox"> I know my deadlines (14 Dec, 28 Dec, 20 Jan, 2 Feb)</label></li>
+</ul>
+
+<div class="pager"></div>
+</main>
+</div>
+<script src="assets/guide.js"></script>
+</body>
+</html>

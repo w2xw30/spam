@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Glossary · Sahayog AI guide</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="layout">
+<nav id="side"></nav>
+<main>
+
+<h1>Glossary</h1>
+<p class="lead">Every term used in this guide, in plain words, with the page where it is explained in full.</p>
+
+<table>
+<tr><th style="width:24%">Term</th><th>Meaning</th><th class="n">Page</th></tr>
+<tr><td><b>Accuracy</b></td><td>Share of all predictions that are correct. Misleading when classes are imbalanced.</td><td class="n">5, 6</td></tr>
+<tr><td><b>API</b></td><td>A URL that programs call to get data, here JSON predictions for the website and Java app.</td><td class="n">9</td></tr>
+<tr><td><b>Bag of words</b></td><td>Representing text by word counts, ignoring order.</td><td class="n">4</td></tr>
+<tr><td><b>Baseline</b></td><td>The simplest possible model (e.g. always predict the most common class); the score to beat.</td><td class="n">5</td></tr>
+<tr><td><b>Bias (intercept)</b></td><td>The starting score of a class before any word weights are added.</td><td class="n">1</td></tr>
+<tr><td><b>Bigram / n-gram</b></td><td>A pair (or sequence of n) of neighbouring words, e.g. "need help".</td><td class="n">4</td></tr>
+<tr><td><b>Class</b></td><td>One of the possible labels. We have 5.</td><td class="n">1</td></tr>
+<tr><td><b>Class imbalance</b></td><td>Some classes have far more examples than others.</td><td class="n">1, 3</td></tr>
+<tr><td><b>Class weight</b></td><td>Extra importance given to examples of rare classes during training.</td><td class="n">5</td></tr>
+<tr><td><b>Classification</b></td><td>Predicting a category rather than a number.</td><td class="n">1</td></tr>
+<tr><td><b>Coefficient</b></td><td>Another word for a learned weight in a linear model (<code>coef_</code>).</td><td class="n">5, 8</td></tr>
+<tr><td><b>Confusion matrix</b></td><td>Table of true labels (rows) vs predicted labels (columns).</td><td class="n">6</td></tr>
+<tr><td><b>Cosine similarity</b></td><td>How similar two vectors are by direction: 1 = same, 0 = nothing in common.</td><td class="n">10</td></tr>
+<tr><td><b>Cross-validation</b></td><td>Training and validating several times on different splits of the training data and averaging the scores.</td><td class="n">7</td></tr>
+<tr><td><b>Data leakage</b></td><td>Test information getting into training, making scores look better than reality.</td><td class="n">1, 2</td></tr>
+<tr><td><b>Debounce</b></td><td>Waiting until the user pauses typing before calling the API.</td><td class="n">9</td></tr>
+<tr><td><b>Distribution shift</b></td><td>Test data that differs in mix or style from training data.</td><td class="n">3</td></tr>
+<tr><td><b>EDA</b></td><td>Exploratory Data Analysis: counting, charting and reading data before modelling.</td><td class="n">3</td></tr>
+<tr><td><b>Error analysis</b></td><td>Reading the model's mistakes to understand why they happen.</td><td class="n">8</td></tr>
+<tr><td><b>Explainability</b></td><td>Showing why a model made a prediction (e.g. top contributing words).</td><td class="n">8</td></tr>
+<tr><td><b>F1 score</b></td><td>Harmonic mean of precision and recall: 2PR / (P + R).</td><td class="n">6</td></tr>
+<tr><td><b>False negative / positive</b></td><td>A real X the model missed / a non-X the model wrongly called X.</td><td class="n">6</td></tr>
+<tr><td><b>Feature</b></td><td>A number describing an example; here, TF-IDF values of words.</td><td class="n">1, 4</td></tr>
+<tr><td><b>Fit / transform</b></td><td><code>fit</code> learns from data; <code>transform</code> applies what was learned. Fit only on training data.</td><td class="n">4</td></tr>
+<tr><td><b>Gradient descent</b></td><td>Training by repeatedly nudging weights in the direction that reduces the loss.</td><td class="n">1</td></tr>
+<tr><td><b>Grid search</b></td><td>Trying every combination of chosen hyperparameter values with cross-validation.</td><td class="n">7</td></tr>
+<tr><td><b>GroupKFold</b></td><td>Cross-validation that keeps each group (here: disaster) in one fold.</td><td class="n">7</td></tr>
+<tr><td><b>Hyperparameter</b></td><td>A setting chosen before training (C, ngram_range, max_features), not learned.</td><td class="n">7</td></tr>
+<tr><td><b>IDF</b></td><td>Inverse document frequency: high for words that appear in few messages.</td><td class="n">4</td></tr>
+<tr><td><b>Kernel (Jupyter)</b></td><td>The running Python process behind a notebook.</td><td class="n">0</td></tr>
+<tr><td><b>L2 normalisation</b></td><td>Scaling a vector to length 1 by dividing by the square root of its sum of squares.</td><td class="n">4</td></tr>
+<tr><td><b>Label</b></td><td>The correct answer given by a human annotator.</td><td class="n">1</td></tr>
+<tr><td><b>Label noise</b></td><td>Wrong or inconsistent labels in the data.</td><td class="n">3, 8</td></tr>
+<tr><td><b>Levenshtein distance</b></td><td>Minimum single-letter edits to change one word into another; used for typo-tolerant place matching.</td><td class="n">10</td></tr>
+<tr><td><b>Log loss (cross-entropy)</b></td><td>The error measure Logistic Regression minimises; punishes confident wrong answers.</td><td class="n">1</td></tr>
+<tr><td><b>Logistic Regression</b></td><td>Linear model: weighted sum per class, turned into probabilities by sigmoid/softmax.</td><td class="n">1, 5</td></tr>
+<tr><td><b>Macro average</b></td><td>Plain average of per-class scores; every class counts equally.</td><td class="n">6</td></tr>
+<tr><td><b>Model</b></td><td>A formula with learned numbers that maps features to predictions.</td><td class="n">1</td></tr>
+<tr><td><b>Naive Bayes</b></td><td>Probabilistic text classifier that assumes words are independent.</td><td class="n">7</td></tr>
+<tr><td><b>Overfitting</b></td><td>Learning training data too specifically and doing worse on new data.</td><td class="n">1</td></tr>
+<tr><td><b>Parity test</b></td><td>Checking two implementations (Python, PHP) give identical outputs.</td><td class="n">9</td></tr>
+<tr><td><b>Pipeline</b></td><td>scikit-learn object chaining steps (TF-IDF → classifier) so they fit and predict together.</td><td class="n">5</td></tr>
+<tr><td><b>Precision</b></td><td>Of the items predicted as X, the share that really are X.</td><td class="n">6</td></tr>
+<tr><td><b>Recall</b></td><td>Of the items that really are X, the share the model found.</td><td class="n">6</td></tr>
+<tr><td><b>Regular expression</b></td><td>A pattern language for finding and replacing text.</td><td class="n">2</td></tr>
+<tr><td><b>Regularisation (C)</b></td><td>Penalty on large weights that reduces overfitting; smaller C = stronger penalty.</td><td class="n">7</td></tr>
+<tr><td><b>Sample weight</b></td><td>Extra importance given to particular training rows (e.g. coordinator corrections).</td><td class="n">11</td></tr>
+<tr><td><b>Shortcut feature</b></td><td>A feature that predicts the label for an accidental reason (e.g. a hurricane name).</td><td class="n">3, 8</td></tr>
+<tr><td><b>Sigmoid / softmax</b></td><td>Functions turning scores into probabilities (2 classes / many classes).</td><td class="n">1</td></tr>
+<tr><td><b>Sparse matrix</b></td><td>Storage that keeps only non-zero values; essential for 50,000-column text data.</td><td class="n">4</td></tr>
+<tr><td><b>Stop words</b></td><td>Very common words ("the", "and") often removed for counting.</td><td class="n">3</td></tr>
+<tr><td><b>Stratified k-fold</b></td><td>Cross-validation keeping the class proportions equal in every fold.</td><td class="n">11</td></tr>
+<tr><td><b>Supervised learning</b></td><td>Learning from examples that have labels.</td><td class="n">1</td></tr>
+<tr><td><b>Support</b></td><td>Number of true examples of a class in the test set.</td><td class="n">6</td></tr>
+<tr><td><b>SVM (Linear)</b></td><td>Linear classifier that maximises the margin between classes; no probabilities.</td><td class="n">7</td></tr>
+<tr><td><b>Test set</b></td><td>Data kept aside for the final, one-time evaluation (here: Nepal 2015).</td><td class="n">1</td></tr>
+<tr><td><b>TF-IDF</b></td><td>Term frequency × inverse document frequency: word score that is high for words frequent in a message but rare overall.</td><td class="n">4</td></tr>
+<tr><td><b>Training set</b></td><td>Data the model learns from.</td><td class="n">1</td></tr>
+<tr><td><b>Trust score</b></td><td>0–100 score from weighted signals that flags possibly fake reports for review.</td><td class="n">11</td></tr>
+<tr><td><b>Virtual environment</b></td><td>A private set of Python libraries for one project.</td><td class="n">0</td></tr>
+<tr><td><b>Vocabulary</b></td><td>The list of words and pairs the vectorizer knows, each with a column number.</td><td class="n">4</td></tr>
+<tr><td><b>Weight</b></td><td>A learned number saying how much a feature pushes towards a class.</td><td class="n">1</td></tr>
+</table>
+
+<div class="pager"></div>
+</main>
+</div>
+<script src="assets/guide.js"></script>
+</body>
+</html>

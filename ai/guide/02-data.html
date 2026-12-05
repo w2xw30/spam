@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>2. Prepare the data · Sahayog AI guide</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="layout">
+<nav id="side"></nav>
+<main>
+
+<h1>2. Prepare the data</h1>
+<p class="lead">Turn two raw datasets into two clean files: <code>train.csv</code> (more than 70 world disasters) and <code>test_nepal.csv</code> (2015 Nepal earthquake).</p>
+<div class="meta"><span>Time: 1–2 days</span><span>Notebook: 02_prepare.ipynb</span><span>Deadline: 14 Dec</span></div>
+
+<h2>The idea</h2>
+<p>Real data is never ready to use. Before any model, you need to answer: which rows do we keep, what do the labels mean, are there duplicates, and how do we split? Every decision here must be <b>written down with a reason</b>, because it goes straight into your report and the examiner will ask.</p>
+<table>
+<tr><th>Step</th><th>Decision</th><th>Reason</th></tr>
+<tr><td>1</td><td>Load CrisisBench humanitarian (train + dev + test files together)</td><td>We make our own split by disaster, so we combine their split files first</td></tr>
+<tr><td>2</td><td>Keep English only</td><td>Our model is English-only (project decision)</td></tr>
+<tr><td>3</td><td>Remove source <code>crisislext6</code></td><td>It only has relevant / not-relevant labels; we prove this below</td></tr>
+<tr><td>4</td><td>Merge 16 labels → 5 categories</td><td>Small and overlapping labels become one useful group</td></tr>
+<tr><td>5</td><td>Add HumAID (and map its labels the same way)</td><td>More, cleaner examples of the rare categories</td></tr>
+<tr><td>6</td><td>Remove near-duplicates</td><td>Retweets would inflate scores and cause leakage</td></tr>
+<tr><td>7</td><td>Split: Nepal → test, everything else → train</td><td>Test on a disaster the model never saw</td></tr>
+</table>
+
+<h2>Step 1: Load CrisisBench</h2>
+<p>Each JSON file is a list of tweets. <code>pd.DataFrame(list_of_dicts)</code> turns it into a table; <code>pd.concat</code> stacks the three files.</p>
+<pre><span class="label">notebook 02 · cell 1</span><code>import json
+import re
+from pathlib import Path
+import pandas as pd
+
+RAW = Path("../data/raw")
+OUT = Path("../data/processed")
+OUT.mkdir(parents=True, exist_ok=True)
+
+frames = []
+for split in ["train", "dev", "test"]:
+    with open(RAW / "crisisbench" / "humanitarian" / f"{split}.json", encoding="utf-8") as f:
+        frames.append(pd.DataFrame(json.load(f)))
+cb = pd.concat(frames, ignore_index=True)
+
+print(cb.shape)
+cb.head()</code></pre>
+<pre class="output"><code>(141533, 7)
+                   id                  event        source  text                                        lang  lang_conf  class_label
+0  207368210100662272  2012_italy_earthquakes  crisislext26  Anche questa volta è durata tanto..anche...  it    1          other_relevant_information
+1               18582  disaster_events         drd-figure…  Approximately 100km long firebreaks have...  en    1          infrastructure_and_utilities_damage
+2  592616302138658817  …                       …             …                                           …     …          not_humanitarian
+...</code></pre>
+<p>(Jupyter shows a nicer table than this. 141,533 rows and 7 columns.)</p>
+<p>Columns: <code>event</code> (which disaster), <code>source</code> (which original research dataset), <code>text</code>, <code>lang</code>, and <code>class_label</code> (the human label).</p>
+<div class="box bad"><span class="t">Always pass encoding="utf-8" on Windows</span>Tweets contain emoji and non-English letters. Without <code>encoding="utf-8"</code> Windows uses an old encoding and you get <code>UnicodeDecodeError</code> or garbled text.</div>
+
+<h2>Step 2: Look before you filter</h2>
+<pre><span class="label">notebook 02 · cell 2</span><code>print(cb["lang"].value_counts().head(5))
+print(cb["class_label"].value_counts())</code></pre>
+<pre class="output"><code>lang
+en    132619
+es      4879
+it      1337
+fr       799
+tl       745
+
+class_label
+not_humanitarian                       52939
+other_relevant_information             44626
+donation_and_volunteering               8350
+requests_or_needs                       7004
+sympathy_and_support                    6829
+infrastructure_and_utilities_damage     5496
+affected_individual                     4211
+caution_and_advice                      3601
+injured_or_dead_people                  3168
+disease_related                         1478
+response_efforts                        1114
+personal_update                         1046
+missing_and_found_people                 572
+displaced_and_evacuations                545
+physical_landslide                       538
+terrorism_related                         16</code></pre>
+
+<h3>Discovering the crisislext6 problem</h3>
+<p>Here is a check every data scientist should do: <b>does each source use all the labels, or only some?</b> <code>pd.crosstab</code> counts combinations of two columns:</p>
+<pre><span class="label">notebook 02 · cell 3</span><code>en = cb[cb["lang"] == "en"]
+pd.crosstab(en["source"], en["class_label"].isin(["not_humanitarian", "other_relevant_information"]),
+            rownames=["source"], colnames=["only generic label?"])</code></pre>
+<pre class="output"><code>only generic label?         False  True
+source
+aidr_system                  1266   4850
+crisislext26                 9488   4986
+crisislext6                     0  49670     ← every single tweet has a generic label
+crisismmd                    5545  10475
+crisisnlp-cf                 9858   6854
+crisisnlp-volunteers         3295  16862
+drd-figureeight-multimedia   7393      0     ← the opposite: no generic labels at all
+iscram13                     1414     43
+swdm13                        555     65</code></pre>
+<p>All 49,670 English tweets from <code>crisislext6</code> are labelled either "not humanitarian" or "other relevant information". That original dataset only asked people "is this tweet about the disaster or not?". So a tweet like <i>"Five killed, 160 hurt in Texas plant explosion"</i> is in there as "other relevant information", which we would turn into <code>not_actionable</code>. That is a wrong lesson for our model. We remove that source.</p>
+<div class="box warn"><span class="t">The other arrow matters too</span><code>drd-figureeight-multimedia</code> is the opposite: it has no generic labels, and it supplies most of the <code>request</code> examples in CrisisBench (6,509 of them). Those are mostly SMS and news-style messages from older disasters (many from the 2010 Haiti earthquake, e.g. <i>"People in Fontamara 27 … having lots of difficulties, please help, ASAP"</i>), not tweets. So the model learns "request" partly from a different <i>style</i> of writing. Adding HumAID's tweet-style requests (step 4) helps. Keep this in mind on page 6, where <code>request</code> is the weakest class on Nepal.</div>
+<div class="box why"><span class="t">This is a great report paragraph</span>"Data quality check: one source (CrisisLexT6, 49,670 tweets) was only annotated for relevance, not for humanitarian category, so casualty and damage tweets carried generic labels. We excluded it to avoid teaching the model incorrect associations." Examiners love evidence that you looked at the data critically.</div>
+
+<h2>Step 3: Filter and merge labels</h2>
+<p>A Python dictionary maps each old label to a new one. <code>None</code> means "drop this row".</p>
+<pre><span class="label">notebook 02 · cell 4</span><code>cb = cb[cb["lang"] == "en"]
+cb = cb[cb["source"] != "crisislext6"]
+print("after English + source filter:", len(cb))
+
+CB_MAP = {
+    "requests_or_needs": "request",
+    "injured_or_dead_people": "people_affected",
+    "missing_and_found_people": "people_affected",
+    "displaced_and_evacuations": "people_affected",
+    "infrastructure_and_utilities_damage": "damage",
+    "physical_landslide": "damage",
+    "donation_and_volunteering": "help_offered",
+    "response_efforts": "help_offered",
+    "not_humanitarian": "not_actionable",
+    "other_relevant_information": "not_actionable",
+    "sympathy_and_support": "not_actionable",
+    "caution_and_advice": "not_actionable",
+    "personal_update": "not_actionable",
+    "disease_related": "not_actionable",
+    "affected_individual": None,   # mixed meaning -> drop
+    "terrorism_related": None,     # 16 rows -> drop
+}
+cb["label"] = cb["class_label"].map(CB_MAP)
+cb = cb.dropna(subset=["label"])
+cb = cb[["text", "label", "class_label", "event", "source"]]
+print(cb["label"].value_counts())</code></pre>
+<pre class="output"><code>after English + source filter: 82949
+label
+not_actionable     54749
+help_offered        8514
+request             6917
+damage              5420
+people_affected     3819</code></pre>
+<p>Why these 5 groups? Think about what a responder does with each:</p>
+<table>
+<tr><th>Category</th><th>Responder action</th><th>Example</th></tr>
+<tr><td><code>request</code></td><td>Someone needs something. Act.</td><td>"We need food and tents for 150 people"</td></tr>
+<tr><td><code>people_affected</code></td><td>Injured, dead, missing or displaced people. Act.</td><td>"Death toll rises to 300", "my brother is missing"</td></tr>
+<tr><td><code>damage</code></td><td>Roads, buildings, power down. Plan.</td><td>"Landslide blocks the highway"</td></tr>
+<tr><td><code>help_offered</code></td><td>Someone offers help or reports relief work. Coordinate.</td><td>"Red Cross volunteers distributing water"</td></tr>
+<tr><td><code>not_actionable</code></td><td>Sympathy, news, opinion, unrelated. Ignore.</td><td>"Praying for Nepal"</td></tr>
+</table>
+<div class="box idea"><span class="t">Why drop "affected_individual"?</span>Reading random examples showed it mixes death tolls, rescue stories and "I smell smoke". It doesn't fit one group cleanly, so we drop it rather than add noise. Try it yourself: <code>cb0 = pd.concat(frames); print(cb0[cb0.class_label=="affected_individual"].text.sample(10).tolist())</code>.</div>
+
+<h2>Step 4: Load HumAID</h2>
+<p>HumAID uses slightly different label names and column names (<code>tweet_text</code> instead of <code>text</code>), so it gets its own map. Its event name isn't stored per tweet, so we use the folder name.</p>
+<pre><span class="label">notebook 02 · cell 5</span><code>HUM_MAP = {
+    "requests_or_urgent_needs": "request",
+    "injured_or_dead_people": "people_affected",
+    "missing_or_found_people": "people_affected",
+    "displaced_people_and_evacuations": "people_affected",
+    "infrastructure_and_utility_damage": "damage",
+    "rescue_volunteering_or_donation_effort": "help_offered",
+    "caution_and_advice": "not_actionable",
+    "sympathy_and_support": "not_actionable",
+    "other_relevant_information": "not_actionable",
+    "not_humanitarian": "not_actionable",
+}
+rows = []
+for event_type in ["earthquake", "flood", "hurricane", "fire"]:
+    for split in ["train", "dev", "test"]:
+        with open(RAW / "humaid" / event_type / f"{split}.json", encoding="utf-8") as f:
+            for r in json.load(f):
+                rows.append({"text": r["tweet_text"], "label": HUM_MAP[r["class_label"]],
+                             "class_label": r["class_label"],
+                             "event": "humaid_" + event_type, "source": "humaid"})
+hum = pd.DataFrame(rows)
+print("HumAID rows:", len(hum))
+
+df = pd.concat([cb, hum], ignore_index=True)</code></pre>
+<pre class="output"><code>HumAID rows: 76484</code></pre>
+
+<h2>Step 5: Remove near-duplicates</h2>
+<p>"RT @bbc: Earthquake hits Nepal http://t.co/abc" and "RT @cnn: Earthquake hits Nepal http://t.co/xyz" are the same message. We build a <b>key</b> that ignores the RT prefix, links and punctuation, then drop rows with the same key.</p>
+<pre><span class="label">notebook 02 · cell 6</span><code>def dedup_key(text):
+    t = text.lower()
+    t = re.sub(r"^rt\s+@\w+:?\s*", "", t)   # leading "RT @user:"
+    t = re.sub(r"https?://\S+", "", t)       # links
+    t = re.sub(r"[^a-z0-9 ]", " ", t)        # punctuation and symbols
+    return " ".join(t.split())               # collapse spaces
+
+print(dedup_key("RT @bbc: Earthquake hits NEPAL!! http://t.co/abc"))
+
+df["key"] = df["text"].map(dedup_key)
+df = df[df["key"].str.len() > 0]             # drop tweets that were only a link
+before = len(df)
+df = df.drop_duplicates(subset="key")
+print("duplicates removed:", before - len(df))</code></pre>
+<pre class="output"><code>earthquake hits nepal
+duplicates removed: 355</code></pre>
+<h3>Regular expressions in 60 seconds</h3>
+<p><code>re.sub(pattern, replacement, text)</code> finds every match of a pattern and replaces it. The symbols used in this guide:</p>
+<table>
+<tr><th>Pattern</th><th>Means</th></tr>
+<tr><td><code>^</code></td><td>start of the text</td></tr>
+<tr><td><code>\s</code> / <code>\S</code></td><td>a space character / a non-space character</td></tr>
+<tr><td><code>\w</code></td><td>a letter, digit or underscore</td></tr>
+<tr><td><code>+</code> / <code>*</code> / <code>?</code></td><td>one or more / zero or more / optional</td></tr>
+<tr><td><code>[a-z0-9]</code></td><td>any one of these characters; <code>[^a-z0-9]</code> = any character that is NOT one of these</td></tr>
+<tr><td><code>\b</code></td><td>a word boundary (edge of a word)</td></tr>
+<tr><td><code>(…)</code> and <code>\1</code></td><td>capture a part, then refer back to it</td></tr>
+</table>
+<p>Practise at <a href="https://regex101.com">regex101.com</a> (choose the Python flavour).</p>
+
+<h2>Step 6: Split by disaster and guard against leakage</h2>
+<pre><span class="label">notebook 02 · cell 7</span><code>is_nepal = df["event"] == "2015_nepal_earthquake"
+train = df[~is_nepal]          # ~ means NOT
+test = df[is_nepal]
+
+# leakage guard: no training text may also appear in the test set
+leak = train["key"].isin(set(test["key"]))
+print("leaked rows removed:", int(leak.sum()))
+train = train[~leak]
+
+cols = ["text", "label", "class_label", "event", "source"]
+train[cols].to_csv(OUT / "train.csv", index=False, encoding="utf-8")
+test[cols].to_csv(OUT / "test_nepal.csv", index=False, encoding="utf-8")
+
+print("train:", len(train), "rows from", train["event"].nunique(), "events")
+print("test :", len(test), "rows (Nepal 2015)")
+print(pd.DataFrame({"train": train["label"].value_counts(),
+                    "test_nepal": test["label"].value_counts()}))</code></pre>
+<pre class="output"><code>leaked rows removed: 0
+train: 144535 rows from 58 events
+test : 11013 rows (Nepal 2015)
+                 train  test_nepal
+label
+not_actionable   79280        8077
+help_offered     27865        1817
+people_affected  14730         718
+damage           13221         309
+request           9439          92</code></pre>
+<p>Zero leaked rows is the result we hoped for, but <b>you only know because you checked</b>. Keep that check in the notebook and mention it in the report.</p>
+
+<div class="box warn"><span class="t">Notice: only 92 Nepal requests</span>The test set has very few <code>request</code> tweets. Any score for that class on Nepal will jump around a lot (getting 5 more right changes recall by 5%). Remember this when you read the results on page 6.</div>
+
+<h2>Your finished notebook should</h2>
+<ul>
+<li>Run top to bottom after <b>Restart Kernel and Run All</b>.</li>
+<li>Have a short markdown cell above each code cell explaining the decision (copy the reasons from this page in your own words).</li>
+<li>Produce <code>data/processed/train.csv</code> (about 35 MB) and <code>test_nepal.csv</code>.</li>
+</ul>
+
+<h2>Check your understanding</h2>
+<div class="quiz">
+<details><summary>Why combine CrisisBench's own train/dev/test files instead of using their split?</summary>Their split is random across all events, so Nepal tweets are in all three files. We want a split <i>by event</i> (Nepal held out completely), so we combine everything and split ourselves.</details>
+<details><summary>Why did we remove crisislext6? What evidence do you have?</summary>The crosstab shows 100% of its tweets carry only the two generic labels. That dataset was only annotated for relevance, so casualty and damage tweets were labelled generically. Keeping it would teach the model that, e.g., "killed" tweets are not actionable.</details>
+<details><summary>What is data leakage and how did you prevent it?</summary>Test information getting into training, making scores look better than reality. Prevention: split by event; remove near-duplicates (retweets) with a normalised key; check no training key appears in the test set (0 found).</details>
+<details><summary>Why is the dedup key different from just comparing the raw text?</summary>Retweets differ by the RT prefix, shortened links and punctuation, so raw text comparison misses them (the raw data has 0 exact duplicates). Normalising removes those differences so real copies match.</details>
+<details><summary>Name one risk of merging labels.</summary>You lose detail: "missing" and "dead" become the same category. That's acceptable because the coordinator reads the message anyway, but it should be stated as a limitation.</details>
+</div>
+
+<h2>Checklist</h2>
+<ul class="checklist">
+<li><label><input type="checkbox"> <code>train.csv</code> has 144,535 rows and <code>test_nepal.csv</code> has 11,013</label></li>
+<li><label><input type="checkbox"> I ran the crosstab and saw the crisislext6 problem myself</label></li>
+<li><label><input type="checkbox"> I can explain each of the 7 decisions and its reason</label></li>
+<li><label><input type="checkbox"> I wrote markdown notes in the notebook for my report</label></li>
+</ul>
+
+<div class="pager"></div>
+</main>
+</div>
+<script src="assets/guide.js"></script>
+</body>
+</html>

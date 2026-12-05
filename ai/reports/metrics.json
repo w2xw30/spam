@@ -1,0 +1,164 @@
+{
+  "model_version": "lr-2026-12-05",
+  "comparison": [
+    {
+      "model": "Baseline (always most common class)",
+      "cv_macro_f1": 0.142,
+      "cv_std": 0.01,
+      "events_macro_f1": 0.178,
+      "direct_macro_f1": 0.067
+    },
+    {
+      "model": "Naive Bayes",
+      "cv_macro_f1": 0.588,
+      "cv_std": 0.062,
+      "events_macro_f1": 0.45,
+      "direct_macro_f1": 0.763
+    },
+    {
+      "model": "Logistic Regression",
+      "cv_macro_f1": 0.677,
+      "cv_std": 0.014,
+      "events_macro_f1": 0.465,
+      "direct_macro_f1": 0.877
+    },
+    {
+      "model": "Linear SVM",
+      "cv_macro_f1": 0.67,
+      "cv_std": 0.026,
+      "events_macro_f1": 0.462,
+      "direct_macro_f1": 0.797
+    }
+  ],
+  "best_params": {
+    "clf__C": 1.0
+  },
+  "best_cv_macro_f1": 0.677,
+  "events_macro_f1": 0.465,
+  "events_macro_f1_with_rule": 0.465,
+  "events_actionable_recall": 0.685,
+  "per_event": [
+    {
+      "event": "2011_joplin_tornado-a121571",
+      "messages": 767,
+      "macro_f1": 0.372
+    },
+    {
+      "event": "2012_colorado_wildfires",
+      "messages": 747,
+      "macro_f1": 0.408
+    },
+    {
+      "event": "2013_alberta_floods",
+      "messages": 847,
+      "macro_f1": 0.394
+    },
+    {
+      "event": "2014_chile_earthquake",
+      "messages": 2178,
+      "macro_f1": 0.467
+    },
+    {
+      "event": "2014_philippines_typhoon-hagupit",
+      "messages": 7281,
+      "macro_f1": 0.347
+    },
+    {
+      "event": "2015_nepal_earthquake",
+      "messages": 11009,
+      "macro_f1": 0.476
+    }
+  ],
+  "events_report": {
+    "request": {
+      "precision": 0.04482758620689655,
+      "recall": 0.2582781456953642,
+      "f1-score": 0.07639569049951028,
+      "support": 151.0
+    },
+    "people_affected": {
+      "precision": 0.34174311926605505,
+      "recall": 0.6693620844564241,
+      "f1-score": 0.4524749468569693,
+      "support": 1113.0
+    },
+    "damage": {
+      "precision": 0.33395696913002804,
+      "recall": 0.4541984732824427,
+      "f1-score": 0.3849056603773585,
+      "support": 786.0
+    },
+    "help_offered": {
+      "precision": 0.5947590079550772,
+      "recall": 0.49629051151893794,
+      "f1-score": 0.5410813111962537,
+      "support": 2561.0
+    },
+    "not_actionable": {
+      "precision": 0.9122669402039462,
+      "recall": 0.8298935119112966,
+      "f1-score": 0.8691328217067632,
+      "support": 18218.0
+    },
+    "accuracy": 0.7679267598230322,
+    "macro avg": {
+      "precision": 0.44551072455240054,
+      "recall": 0.5416045453728932,
+      "f1-score": 0.46479808612737095,
+      "support": 22829.0
+    },
+    "weighted avg": {
+      "precision": 0.8231843782471859,
+      "recall": 0.7679267598230322,
+      "f1-score": 0.7901023784660413,
+      "support": 22829.0
+    }
+  },
+  "direct_macro_f1": 0.877,
+  "direct_macro_f1_with_rule": 0.885,
+  "direct_report": {
+    "request": {
+      "precision": 0.8888888888888888,
+      "recall": 0.96,
+      "f1-score": 0.9230769230769231,
+      "support": 25.0
+    },
+    "people_affected": {
+      "precision": 0.9473684210526315,
+      "recall": 0.72,
+      "f1-score": 0.8181818181818182,
+      "support": 25.0
+    },
+    "damage": {
+      "precision": 0.8064516129032258,
+      "recall": 1.0,
+      "f1-score": 0.8928571428571429,
+      "support": 25.0
+    },
+    "help_offered": {
+      "precision": 0.9523809523809523,
+      "recall": 0.8,
+      "f1-score": 0.8695652173913043,
+      "support": 25.0
+    },
+    "not_actionable": {
+      "precision": 0.8888888888888888,
+      "recall": 0.96,
+      "f1-score": 0.9230769230769231,
+      "support": 25.0
+    },
+    "accuracy": 0.888,
+    "macro avg": {
+      "precision": 0.8967957528229175,
+      "recall": 0.8879999999999999,
+      "f1-score": 0.8853516049168222,
+      "support": 125.0
+    },
+    "weighted avg": {
+      "precision": 0.8967957528229173,
+      "recall": 0.888,
+      "f1-score": 0.8853516049168223,
+      "support": 125.0
+    }
+  }
+}

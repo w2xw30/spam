@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>5. Your first model · Sahayog AI guide</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="layout">
+<nav id="side"></nav>
+<main>
+
+<h1>5. Train your first model</h1>
+<p class="lead">Train a baseline, then a Logistic Regression on 144,535 tweets, predict the Nepal earthquake, and try your own messages. This is the big moment.</p>
+<div class="meta"><span>Time: 1–2 days</span><span>Notebook: 05_model.ipynb</span><span>Deadline: 28 Dec</span><span>Rubric: model, training and prediction</span></div>
+
+<h2>Setup</h2>
+<p>Each notebook starts fresh, so load and clean the data again:</p>
+<pre><span class="label">notebook 05 · cell 1</span><code>import sys, time
+sys.path.append("../src")
+from sahayog_text import clean_text
+
+from pathlib import Path
+import numpy as np
+import pandas as pd
+import joblib
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import Pipeline
+from sklearn.dummy import DummyClassifier
+from sklearn.metrics import accuracy_score, f1_score
+
+MODELS = Path("../models")
+MODELS.mkdir(exist_ok=True)
+
+train = pd.read_csv("../data/processed/train.csv")
+test = pd.read_csv("../data/processed/test_nepal.csv")
+X_train, y_train = train["text"].map(clean_text), train["label"]
+X_test, y_test = test["text"].map(clean_text), test["label"]</code></pre>
+
+<h2>Step 1: A baseline: the score to beat</h2>
+<p>Before any real model, build the dumbest possible one. A <b>baseline</b> tells you what score you get for free. If your model can't clearly beat it, it hasn't learned anything useful.</p>
+<p><code>DummyClassifier(strategy="most_frequent")</code> ignores the text completely and always predicts the most common class (<code>not_actionable</code>).</p>
+<pre><span class="label">notebook 05 · cell 2</span><code>dummy = DummyClassifier(strategy="most_frequent")
+dummy.fit(X_train, y_train)
+p = dummy.predict(X_test)
+print("accuracy:", round(accuracy_score(y_test, p), 3))
+print("macro-F1:", round(f1_score(y_test, p, average="macro"), 3))</code></pre>
+<pre class="output"><code>accuracy: 0.733
+macro-F1: 0.169</code></pre>
+<div class="box warn"><span class="t">73% accuracy while knowing nothing</span>Because 73% of Nepal tweets are <code>not_actionable</code>, "always say not actionable" is right 73% of the time. That is why <b>accuracy is a misleading score here</b>. Macro-F1 (explained fully on page 6) gives every class equal importance, and it shows the truth: 0.169, terrible. From now on we judge models mainly by macro-F1.</div>
+
+<h2>Step 2: Pipelines</h2>
+<p>A <code>Pipeline</code> glues steps together: <i>first</i> TF-IDF, <i>then</i> the classifier. You call <code>fit</code> once on raw (cleaned) text and it handles fit/transform correctly. Training fits both steps; predicting only transforms. It removes the risk of accidentally fitting the vectorizer on test data, and on page 7 it lets us tune both steps together.</p>
+
+<h2>Step 3: Class weights</h2>
+<p>Remember the imbalance: 79,280 <code>not_actionable</code> vs 9,439 <code>request</code>. During training, every mistake adds to the loss. With <code>class_weight="balanced"</code>, mistakes on rare classes count more:</p>
+<div class="formula">weight(class) = number of rows / (number of classes × rows in that class)</div>
+<pre><span class="label">notebook 05 · cell 3</span><code>counts = y_train.value_counts()
+weights = len(y_train) / (len(counts) * counts)
+print(weights.round(2))</code></pre>
+<pre class="output"><code>label
+not_actionable     0.36
+help_offered       1.04
+people_affected    1.96
+damage             2.19
+request            3.06
+Name: count, dtype: float64</code></pre>
+<p>A missed <code>request</code> costs about 8.5× more than a missed <code>not_actionable</code> (3.06 / 0.36). For Sahayog that is the right priority: missing a real cry for help is far worse than showing a coordinator one extra message.</p>
+
+<h2>Step 4: Train the Logistic Regression</h2>
+<pre><span class="label">notebook 05 · cell 4</span><code>model = Pipeline([
+    ("tfidf", TfidfVectorizer(ngram_range=(1, 2), min_df=2, max_features=50000, sublinear_tf=True)),
+    ("clf", LogisticRegression(max_iter=3000, class_weight="balanced")),
+])
+t0 = time.time()
+model.fit(X_train, y_train)
+print(f"trained in {time.time() - t0:.0f} seconds")
+print("classes:", list(model.classes_))
+print("weights shape:", model.named_steps["clf"].coef_.shape)</code></pre>
+<pre class="output"><code>trained in 22 seconds
+classes: ['damage', 'help_offered', 'not_actionable', 'people_affected', 'request']
+weights shape: (5, 50000)</code></pre>
+<p>The model is <b>5 × 50,000 weights + 5 biases</b>: for each class, one weight per word or word pair. Just like your toy model on page 1, only bigger. Training time depends on your PC.</p>
+<ul>
+<li><code>max_iter=3000</code>: the optimiser's maximum number of steps. The default (100) is too few for this much data, and you would see a <code>ConvergenceWarning</code> ("didn't finish walking downhill").</li>
+<li>Classes are sorted alphabetically. Remember this order: it matters when we export to PHP.</li>
+</ul>
+
+<h2>Step 5: Predict the Nepal earthquake</h2>
+<pre><span class="label">notebook 05 · cell 5</span><code>pred = model.predict(X_test)
+print("accuracy:", round(accuracy_score(y_test, pred), 3))
+print("macro-F1:", round(f1_score(y_test, pred, average="macro"), 3))
+
+compare = pd.DataFrame({"text": test["text"].str[:70], "true": y_test, "predicted": pred})
+compare.sample(8, random_state=4)</code></pre>
+<pre class="output"><code>accuracy: 0.679
+macro-F1: 0.453
+                                                    text  ...        predicted
+2974   Past three days were intense. Stay safe everyo...  ...   not_actionable
+9244   I m worry about my woman knitters in Nepal. If...  ...  people_affected
+8264   Latest Photos from KIST hospital, Patan Hospit...  ...          request
+5453   Thank you @united for your support to #Nepal f...  ...     help_offered
+...</code></pre>
+<p>In Jupyter you'll see all three columns. Read the rows: where do you agree with the model, and where with the human label?</p>
+<div class="box ok"><span class="t">You beat the baseline by a lot</span>Macro-F1 went from 0.169 to 0.453, on a disaster the model never saw. Accuracy went <i>down</i> (0.733 → 0.679), and that is fine: the model now actually tries to find the rare, important classes instead of saying "not actionable" every time. Page 6 explains exactly where it does well and where it fails.</div>
+
+<h3>What class_weight did</h3>
+<pre><span class="label">notebook 05 · cell 6</span><code>plain = Pipeline([
+    ("tfidf", TfidfVectorizer(ngram_range=(1, 2), min_df=2, max_features=50000, sublinear_tf=True)),
+    ("clf", LogisticRegression(max_iter=3000)),            # no class weights
+])
+plain.fit(X_train, y_train)
+pp = plain.predict(X_test)
+print("without class weights: accuracy", round(accuracy_score(y_test, pp), 3),
+      " macro-F1", round(f1_score(y_test, pp, average="macro"), 3))
+
+# what share of the messages that matter does each model find?
+from sklearn.metrics import recall_score, precision_score
+actionable = {"request", "people_affected", "damage"}
+truth = y_test.isin(actionable)
+for name, p in [("balanced", pred), ("no weights", pp)]:
+    flagged = pd.Series(p).isin(actionable).values
+    print(f"{name:10s}  finds {recall_score(truth, flagged):.0%} of actionable messages, "
+          f"{precision_score(truth, flagged):.0%} of its flags are correct")</code></pre>
+<pre class="output"><code>without class weights: accuracy 0.759  macro-F1 0.464
+balanced    finds 74% of actionable messages, 28% of its flags are correct
+no weights  finds 52% of actionable messages, 40% of its flags are correct</code></pre>
+<div class="box why"><span class="t">A surprise, and a real design decision</span>Without class weights, macro-F1 on Nepal is slightly <i>higher</i> (0.464 vs 0.453). So why keep the weights? Look at the last two lines. With weights, the model finds <b>74%</b> of the messages that matter (requests, people affected, damage). Without them it finds only <b>52%</b>, missing almost half. The price is more false alarms (28% vs 40% of flags correct).<br><br>
+For Sahayog, a false alarm costs a coordinator a few seconds to dismiss. A missed request could cost a life. So we <b>choose the balanced model on purpose</b>, even with a slightly lower single score. (On page 7's cross-validation the two are equal: 0.600 vs 0.598.)<br><br>
+This is exactly the kind of reasoning examiners want: <i>you chose the metric that matches the real-world cost of mistakes</i>. Page 6 names these two numbers properly: recall and precision.</div>
+
+<h2>Step 6: Try your own messages</h2>
+<p><code>predict_proba</code> gives the probability of every class (they add up to 1). Showing the top two makes uncertainty visible:</p>
+<pre><span class="label">notebook 05 · cell 7</span><code>def classify(message):
+    proba = model.predict_proba([clean_text(message)])[0]
+    ranked = sorted(zip(model.classes_, proba), key=lambda x: -x[1])
+    (c1, p1), (c2, p2) = ranked[0], ranked[1]
+    print(f"{message[:62]:62s} -> {c1} {p1:.2f} | {c2} {p2:.2f}")
+
+classify("2 people trapped under a collapsed house in Barhabise, need ambulance")
+classify("We need food and tents for 50 families in Gorkha")
+classify("Praying for everyone in Nepal")
+classify("Red Cross volunteers are distributing water in Kathmandu")
+classify("Many houses destroyed and the road is blocked by a landslide")</code></pre>
+<pre class="output"><code>2 people trapped under a collapsed house in Barhabise, need am -> damage 0.39 | request 0.36
+We need food and tents for 50 families in Gorkha               -> request 0.99 | help_offered 0.00
+Praying for everyone in Nepal                                  -> not_actionable 0.98 | damage 0.01
+Red Cross volunteers are distributing water in Kathmandu       -> help_offered 0.92 | request 0.07
+Many houses destroyed and the road is blocked by a landslide   -> damage 1.00 | not_actionable 0.00</code></pre>
+<p>Four are confident and correct. The first one is the interesting case: the model splits between <code>damage</code> (because of "collapsed house") and <code>request</code>. Both are reasonable. The message is about damage <i>and</i> trapped people. This is why Sahayog:</p>
+<ul>
+<li>shows the <b>confidence</b> and the <b>second guess</b> to the coordinator,</li>
+<li>treats <code>request</code>, <code>people_affected</code> and <code>damage</code> all as "actionable",</li>
+<li>adds <b>urgency rules</b> (page 10) that flag "trapped" as CRITICAL no matter what the category is.</li>
+</ul>
+<div class="box idea"><span class="t">Experiment</span>Write 10 messages the way a real person in Nepal would write to Sahayog, in English. Which ones does the model get wrong? Keep them: they become test cases for your report and the demo.</div>
+
+<h2>Step 7: Save the model</h2>
+<pre><span class="label">notebook 05 · cell 8</span><code>joblib.dump(model, MODELS / "category_model.joblib")
+print("saved", round((MODELS / "category_model.joblib").stat().st_size / 1e6, 1), "MB")
+
+loaded = joblib.load(MODELS / "category_model.joblib")       # proof it loads back
+print(loaded.predict([clean_text("we need drinking water urgently")]))</code></pre>
+<pre class="output"><code>saved 4.0 MB
+['request']</code></pre>
+<p>Now the evaluation notebook (page 6) can load the model in a second instead of training again.</p>
+
+<h2>Check your understanding</h2>
+<div class="quiz">
+<details><summary>What is a baseline and why build one first?</summary>The simplest possible model, here "always predict the most common class". It shows what score you get for free. A real model is only useful if it clearly beats it: 0.453 vs 0.169 macro-F1.</details>
+<details><summary>Why did accuracy go down when we used a real model?</summary>The baseline wins 73% accuracy by always guessing the majority class. The real model sometimes predicts rare classes and gets some of those wrong, losing a little accuracy but finding far more of the important messages. Macro-F1 captures this.</details>
+<details><summary>What does <code>class_weight="balanced"</code> do, mathematically?</summary>It multiplies each example's contribution to the loss by n / (k × count of its class). Rare classes get bigger weights (request 3.06) and common classes smaller (not_actionable 0.36), so the model can't ignore the rare classes.</details>
+<details><summary>Why Logistic Regression for this project?</summary>It is fast, works very well with TF-IDF text features, gives real probabilities (needed for confidence), is easy to explain (one weight per word per class), and its prediction is simple maths that PHP can run without Python.</details>
+<details><summary>What exactly is stored in the trained model?</summary>The TF-IDF vocabulary (50,000 terms) with their idf values, plus the Logistic Regression's 5 × 50,000 weights and 5 biases. Prediction = clean → TF-IDF → weighted sums → softmax.</details>
+</div>
+
+<h2>Checklist</h2>
+<ul class="checklist">
+<li><label><input type="checkbox"> Baseline: macro-F1 0.169. My model: about 0.45</label></li>
+<li><label><input type="checkbox"> I tried at least 10 of my own messages and noted the failures</label></li>
+<li><label><input type="checkbox"> <code>models/category_model.joblib</code> saved and loads back</label></li>
+<li><label><input type="checkbox"> I can explain class weights and why accuracy is misleading here</label></li>
+</ul>
+
+<div class="pager"></div>
+</main>
+</div>
+<script src="assets/guide.js"></script>
+</body>
+</html>

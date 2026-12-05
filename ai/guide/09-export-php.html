@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>9. Export to PHP · Sahayog AI guide</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="layout">
+<nav id="side"></nav>
+<main>
+
+<h1>9. Put the model inside Sahayog (PHP)</h1>
+<p class="lead">Save the trained model as a JSON file, re-implement prediction in PHP, prove that PHP and Python give identical answers, and expose it as an API for the website and the Java Relief Desk.</p>
+<div class="meta"><span>Time: about 1 week, with the PHP team</span><span>Notebook: 09_export.ipynb</span><span>Deadline: 28 Dec (MVP)</span><span>Rubric: end-to-end, deployed, API integration, interactive prediction</span></div>
+
+<h2>Why export instead of running Python on the server?</h2>
+<table>
+<tr><th>Option</th><th>Pros</th><th>Cons</th></tr>
+<tr><td>Run a Python web service (Flask/FastAPI) next to PHP</td><td>Use scikit-learn directly</td><td>Student server has no Python; two servers to keep alive; more to go wrong in a demo</td></tr>
+<tr class="hl"><td><b>Export the numbers, predict in PHP</b></td><td>Runs anywhere PHP runs; one server; very fast; you understand every line</td><td>We must re-write prediction maths carefully and prove it matches</td></tr>
+</table>
+<p>This works because a trained Logistic Regression + TF-IDF is <b>just numbers and simple maths</b>. You already did this maths by hand on pages 1 and 4.</p>
+
+<h2>What PHP needs to know</h2>
+<table>
+<tr><th>Piece</th><th>Python name</th><th>Size</th></tr>
+<tr><td>The 5 class names, in order</td><td><code>clf.classes_</code></td><td>5</td></tr>
+<tr><td>Vocabulary: each word/pair → column</td><td><code>vec.vocabulary_</code></td><td>50,000</td></tr>
+<tr><td>IDF value of each term</td><td><code>vec.idf_</code></td><td>50,000</td></tr>
+<tr><td>One weight per term per class</td><td><code>clf.coef_</code></td><td>5 × 50,000</td></tr>
+<tr><td>One bias per class</td><td><code>clf.intercept_</code></td><td>5</td></tr>
+<tr><td>Settings: n-gram size, sublinear tf</td><td><code>vec.ngram_range</code>, <code>vec.sublinear_tf</code></td><td>2 values</td></tr>
+</table>
+<p>We store each term with its idf and its 5 weights together: <code>"need": [idf, w_damage, w_help, w_not, w_people, w_request]</code>. Then PHP finds everything about a word with one lookup.</p>
+
+<h2>Step 1: Export from Python</h2>
+<pre><span class="label">notebook 09 · cell 1</span><code>import sys, json
+sys.path.append("../src")
+from sahayog_text import clean_text
+
+from datetime import date
+from pathlib import Path
+import pandas as pd
+import joblib
+
+MODELS = Path("../models")
+model = joblib.load(MODELS / "category_model.joblib")
+vec = model.named_steps["tfidf"]
+clf = model.named_steps["clf"]
+
+terms = {}
+for term, j in vec.vocabulary_.items():
+    terms[term] = [round(float(vec.idf_[j]), 6)] + [round(float(w), 6) for w in clf.coef_[:, j]]
+
+export = {
+    "model_version": "v1-" + date.today().isoformat(),
+    "classes": [str(c) for c in clf.classes_],
+    "intercept": [round(float(b), 6) for b in clf.intercept_],
+    "ngram_max": vec.ngram_range[1],
+    "sublinear_tf": bool(vec.sublinear_tf),
+    "terms": terms,
+}
+with open(MODELS / "sahayog_model.json", "w", encoding="utf-8") as f:
+    json.dump(export, f, separators=(",", ":"))      # no spaces: smaller file
+print("classes:", export["classes"])
+print("JSON size:", round((MODELS / "sahayog_model.json").stat().st_size / 1e6, 2), "MB")
+print("example term:", "need", terms["need"])</code></pre>
+<pre class="output"><code>classes: ['damage', 'help_offered', 'not_actionable', 'people_affected', 'request']
+JSON size: 3.58 MB
+example term: need [4.241342, -2.796023, -0.87436, -3.240639, -1.911348, 8.82237]</code></pre>
+<p>Read the example: "need" has idf 4.24 (fairly rare), and its weight is +8.82 for <code>request</code> but negative for every other class. One word, five weights, exactly like the toy model on page 1.</p>
+<ul>
+<li><code>float(...)</code> converts NumPy numbers to plain Python numbers, which <code>json</code> can save.</li>
+<li><code>round(…, 6)</code>: 6 decimals is far more precise than needed and keeps the file small.</li>
+<li><code>model_version</code>: stored with every prediction in the database, so you always know which model made it (important after retraining, page 11).</li>
+</ul>
+
+<h2>Step 2: Save test cases for the parity test</h2>
+<p><b>Parity</b> = "PHP gives exactly the same answer as Python". We save 500 real Nepal tweets plus some nasty edge cases, with Python's cleaned text, label and probabilities. PHP must reproduce all of them.</p>
+<pre><span class="label">notebook 09 · cell 2</span><code>test = pd.read_csv("../data/processed/test_nepal.csv")
+texts = test.sample(500, random_state=2)["text"].tolist() + [
+    "HELPPPP!!! 3 jana trapped @ward5 http://x.co/abc RT",
+    "Need   water…  for 20 families",
+    "",
+    "!!!",
+    "Ünïcödé Ⅻ ﬁre — “quotes” and emoji 🙏🏽",
+]
+cases = []
+for t in texts:
+    c = clean_text(t)
+    proba = model.predict_proba([c])[0]
+    cases.append({"text": t, "clean": c,
+                  "label": str(model.classes_[proba.argmax()]),
+                  "proba": {str(k): float(p) for k, p in zip(model.classes_, proba)}})
+with open(MODELS / "parity_cases.json", "w", encoding="utf-8") as f:
+    json.dump(cases, f, ensure_ascii=False)
+print("saved", len(cases), "parity cases")</code></pre>
+<pre class="output"><code>saved 505 parity cases</code></pre>
+
+<h2>Step 3: The PHP classifier</h2>
+<p>Create <code>ai/php/SahayogClassifier.php</code>. Read it side by side with the Python steps; each part mirrors one of them:</p>
+<table>
+<tr><th>Python (training side)</th><th>PHP method</th></tr>
+<tr><td><code>clean_text()</code> in <code>sahayog_text.py</code></td><td><code>clean()</code>: same regular expressions, same order</td></tr>
+<tr><td>TfidfVectorizer tokeniser: words of 2+ characters, then 1- and 2-grams</td><td><code>ngrams()</code></td></tr>
+<tr><td>TF (1 + log), × IDF, L2-normalise</td><td><code>vectorise()</code></td></tr>
+<tr><td>Weighted sum + bias per class, softmax</td><td><code>predict()</code></td></tr>
+<tr><td>Explanation: tf-idf value × weight (page 8)</td><td><code>predict()</code> → <code>top_words</code></td></tr>
+</table>
+<pre><span class="label">file php/SahayogClassifier.php</span><code>&lt;?php
+declare(strict_types=1);
+
+/**
+ * Runs the Sahayog text classifier exported from scikit-learn.
+ * Same maths as TfidfVectorizer + LogisticRegression.predict_proba.
+ */
+final class SahayogClassifier
+{
+    private array $classes;
+    private array $intercept;
+    private array $terms;      // term =&gt; [idf, w_class0, w_class1, ...]
+    private int $ngramMax;
+    private bool $sublinearTf;
+    public string $version;
+
+    public function __construct(string $jsonPath)
+    {
+        $raw = file_get_contents($jsonPath);
+        if ($raw === false) {
+            throw new RuntimeException("Model file not found: $jsonPath");
+        }
+        $m = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+        $this-&gt;classes = $m['classes'];
+        $this-&gt;intercept = $m['intercept'];
+        $this-&gt;terms = $m['terms'];
+        $this-&gt;ngramMax = (int) $m['ngram_max'];
+        $this-&gt;sublinearTf = (bool) $m['sublinear_tf'];
+        $this-&gt;version = $m['model_version'];
+    }
+
+    /** Must match clean_text() in sahayog_text.py exactly. */
+    public static function clean(string $text): string
+    {
+        $t = strtolower($text);
+        $t = preg_replace('~https?://\S+|www\.\S+~', ' ', $t);
+        $t = preg_replace('~@[a-z0-9_]+~', ' ', $t);
+        $t = preg_replace('~\brt\b~', ' ', $t);
+        $t = preg_replace('~[^a-z0-9]+~', ' ', $t);
+        $t = preg_replace('~([a-z])\1{2,}~', '$1$1', $t);
+        return trim($t);
+    }
+
+    /** Tokens of 2+ characters, then 1..n-grams (like scikit-learn). */
+    private function ngrams(string $clean): array
+    {
+        $tokens = array_values(array_filter(
+            explode(' ', $clean),
+            fn($w) =&gt; strlen($w) &gt;= 2
+        ));
+        $grams = [];
+        $n = count($tokens);
+        for ($size = 1; $size &lt;= $this-&gt;ngramMax; $size++) {
+            for ($i = 0; $i + $size &lt;= $n; $i++) {
+                $grams[] = implode(' ', array_slice($tokens, $i, $size));
+            }
+        }
+        return $grams;
+    }
+
+    /** TF-IDF vector as [term =&gt; value], L2-normalised, only known terms. */
+    public function vectorise(string $clean): array
+    {
+        $counts = [];
+        foreach ($this-&gt;ngrams($clean) as $g) {
+            if (isset($this-&gt;terms[$g])) {
+                $counts[$g] = ($counts[$g] ?? 0) + 1;
+            }
+        }
+        $vec = [];
+        $norm = 0.0;
+        foreach ($counts as $term =&gt; $tf) {
+            $tfw = $this-&gt;sublinearTf ? 1.0 + log($tf) : (float) $tf;
+            $v = $tfw * $this-&gt;terms[$term][0];      // tf * idf
+            $vec[$term] = $v;
+            $norm += $v * $v;
+        }
+        if ($norm &gt; 0) {
+            $norm = sqrt($norm);
+            foreach ($vec as $term =&gt; $v) {
+                $vec[$term] = $v / $norm;
+            }
+        }
+        return $vec;
+    }
+
+    /**
+     * @return array{label:string, confidence:float, probabilities:array&lt;string,float&gt;,
+     *               top_words:array&lt;int,array{0:string,1:float}&gt;, model_version:string}
+     */
+    public function predict(string $text, int $topN = 5): array
+    {
+        $vec = $this-&gt;vectorise(self::clean($text));
+        $k = count($this-&gt;classes);
+
+        $scores = $this-&gt;intercept;                    // start from b_k
+        foreach ($vec as $term =&gt; $x) {
+            $w = $this-&gt;terms[$term];
+            for ($c = 0; $c &lt; $k; $c++) {
+                $scores[$c] += $x * $w[$c + 1];        // + x_j * w_kj
+            }
+        }
+        // softmax (subtract max for numerical safety)
+        $max = max($scores);
+        $exp = array_map(fn($s) =&gt; exp($s - $max), $scores);
+        $sum = array_sum($exp);
+        $proba = array_map(fn($e) =&gt; $e / $sum, $exp);
+
+        $best = array_keys($proba, max($proba))[0];
+
+        // explanation: which words pushed the winning class up the most
+        $contrib = [];
+        foreach ($vec as $term =&gt; $x) {
+            $contrib[$term] = $x * $this-&gt;terms[$term][$best + 1];
+        }
+        arsort($contrib);
+        $top = [];
+        foreach (array_slice($contrib, 0, $topN, true) as $term =&gt; $v) {
+            if ($v &gt; 0) {
+                $top[] = [$term, round($v, 3)];
+            }
+        }
+
+        return [
+            'label' =&gt; $this-&gt;classes[$best],
+            'confidence' =&gt; round($proba[$best], 4),
+            'probabilities' =&gt; array_combine($this-&gt;classes, array_map(fn($p) =&gt; round($p, 4), $proba)),
+            'top_words' =&gt; $top,
+            'model_version' =&gt; $this-&gt;version,
+        ];
+    }
+}
+</code></pre>
+<h3>Line-by-line notes</h3>
+<ul>
+<li><code>declare(strict_types=1)</code>: PHP refuses to silently convert types (e.g. string to int). This catches bugs early.</li>
+<li><code>final class</code>: nobody can extend it, so it stays simple.</li>
+<li><code>json_decode(…, true, 512, JSON_THROW_ON_ERROR)</code>: decode into arrays (<code>true</code>), and throw an exception if the file is broken instead of silently returning <code>null</code>.</li>
+<li><b>Tokens of 2+ characters:</b> scikit-learn's default token pattern ignores single characters like "a" or "3". PHP must do the same or vectors differ.</li>
+<li><b>Softmax with <code>$max</code> subtracted:</b> <code>exp(1000)</code> overflows to infinity. Subtracting the largest score first doesn't change the result (it cancels out in the division) but keeps numbers safe.</li>
+<li><code>array_keys($proba, max($proba))[0]</code>: the position of the highest probability, i.e. the winning class.</li>
+<li><code>vectorise()</code> is <code>public</code> because duplicate detection (page 10) reuses the vectors.</li>
+</ul>
+
+<h2>Step 4: Prove PHP = Python</h2>
+<p>Create <code>ai/php/parity_test.php</code>:</p>
+<pre><span class="label">file php/parity_test.php</span><code>&lt;?php
+// Run from the ai folder:  php php/parity_test.php
+declare(strict_types=1);
+require __DIR__ . '/SahayogClassifier.php';
+
+$t0 = microtime(true);
+$model = new SahayogClassifier(__DIR__ . '/../models/sahayog_model.json');
+printf("model %s loaded in %.0f ms, using %.0f MB\n",
+    $model-&gt;version, (microtime(true) - $t0) * 1000, memory_get_peak_usage() / 1e6);
+
+$cases = json_decode(file_get_contents(__DIR__ . '/../models/parity_cases.json'), true);
+$cleanFail = 0;
+$labelFail = 0;
+$maxDiff = 0.0;
+$t1 = microtime(true);
+foreach ($cases as $i =&gt; $case) {
+    // 1. cleaning must be identical
+    $phpClean = SahayogClassifier::clean($case['text']);
+    if ($phpClean !== $case['clean']) {
+        $cleanFail++;
+        echo "CLEAN MISMATCH #$i\n  python: {$case['clean']}\n  php:    $phpClean\n";
+    }
+    // 2. label and probabilities must match
+    $r = $model-&gt;predict($case['text']);
+    if ($r['label'] !== $case['label']) {
+        $labelFail++;
+    }
+    foreach ($case['proba'] as $class =&gt; $p) {
+        $maxDiff = max($maxDiff, abs($r['probabilities'][$class] - $p));
+    }
+}
+$n = count($cases);
+printf("%d cases | cleaning mismatches: %d | label mismatches: %d | max probability difference: %.5f | %.2f ms per message\n",
+    $n, $cleanFail, $labelFail, $maxDiff, (microtime(true) - $t1) * 1000 / $n);
+echo ($cleanFail === 0 &amp;&amp; $labelFail === 0 &amp;&amp; $maxDiff &lt; 0.001) ? "PASS\n" : "FAIL\n";
+</code></pre>
+<p>Run it from the <code>ai</code> folder (PHP is installed on your PC; XAMPP's <code>C:\xampp\php\php.exe</code> works too):</p>
+<pre><span class="label">PowerShell</span><code>cd D:\Herald\Ekya\ai
+php php/parity_test.php</code></pre>
+<pre class="output"><code>model v1-2026-11-30 loaded in 42 ms, using 22 MB
+505 cases | cleaning mismatches: 0 | label mismatches: 0 | max probability difference: 0.00005 | 0.03 ms per message
+PASS</code></pre>
+<div class="box ok"><span class="t">This test is worth a lot of marks</span>It is objective proof that the deployed model is the model you evaluated. Keep it in the repository, run it after every retraining, and put the output line in your report. If it ever says FAIL, the "CLEAN MISMATCH" lines show you exactly which text differs.</div>
+<div class="box bad"><span class="t">Common errors</span>
+<b>Allowed memory size exhausted</b>: the model uses about 25 MB in PHP; the default limit is 128 MB, so this should be fine. If your server's limit is lower, raise <code>memory_limit</code> in <code>php.ini</code>.<br>
+<b>Cleaning mismatches</b> on text with special characters: check you didn't add the <code>/u</code> flag to the PHP patterns, and that Python uses <code>flags=re.ASCII</code>.<br>
+<b>Label mismatches but no cleaning mismatches</b>: usually the class order. PHP must use <code>classes</code> from the JSON, never a hard-coded list.</div>
+
+<h2>Step 5: The API endpoint</h2>
+<p>An <b>API</b> (Application Programming Interface) is a URL that programs call instead of people. Both the website's JavaScript and the Java Relief Desk send a message's text and get JSON back. This is the minimal version; in the team's MVC app it becomes an action of an API controller, using the router, plus authentication (session for the website, an API key for Java) and rate limiting.</p>
+<pre><span class="label">file php/classify.php</span><code>&lt;?php
+// POST /api/classify   body: {"text": "..."}   -&gt;   JSON prediction
+// In your MVC app this becomes an action in an ApiController; the logic is the same.
+declare(strict_types=1);
+require __DIR__ . '/SahayogClassifier.php';
+
+header('Content-Type: application/json; charset=utf-8');
+
+function fail(int $status, string $message): never
+{
+    http_response_code($status);
+    echo json_encode(['error' =&gt; $message]);
+    exit;
+}
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    fail(405, 'Use POST');
+}
+$body = json_decode(file_get_contents('php://input'), true);
+$text = is_array($body) ? trim((string) ($body['text'] ?? '')) : '';
+if ($text === '' || mb_strlen($text) &gt; 2000) {
+    fail(422, 'text is required (1 to 2000 characters)');
+}
+
+try {
+    $model = new SahayogClassifier(__DIR__ . '/../models/sahayog_model.json');
+    echo json_encode($model-&gt;predict($text));
+} catch (Throwable $e) {
+    error_log('classifier error: ' . $e-&gt;getMessage());   // log the detail, never show it to users
+    fail(500, 'Classifier unavailable');
+}
+</code></pre>
+<p>Try it with PHP's built-in web server:</p>
+<pre><span class="label">PowerShell · terminal 1</span><code>cd D:\Herald\Ekya\ai
+php -S localhost:8000 -t php</code></pre>
+<pre><span class="label">PowerShell · terminal 2 (from the ai folder)</span><code>'{"text": "We need food and tents for 50 families in Gorkha"}' | Out-File -Encoding ascii body.json
+curl.exe -s -X POST http://localhost:8000/classify.php -H "Content-Type: application/json" --data-binary "@body.json"</code></pre>
+<p>The first line writes the request body to a file; <code>--data-binary "@body.json"</code> sends that file. (Typing JSON directly on the curl command line breaks in some PowerShell versions because of how quotes are handled; the file avoids that.) Use <code>curl.exe</code>, not <code>curl</code>: in Windows PowerShell, <code>curl</code> is a different command.</p>
+<pre class="output"><code>{"label":"request","confidence":0.9946,"probabilities":{"damage":0.0001,"help_offered":0.0043,"not_actionable":0.0005,"people_affected":0.0005,"request":0.9946},"top_words":[["need",1.479],["food",1.377],["tents",1.179],["we need",0.41],["need food",0.313]],"model_version":"v1-2026-11-30"}
+
+Sending {"text": ""} gives HTTP 422 {"error":"text is required (1 to 2000 characters)"}
+A GET request gives HTTP 405 {"error":"Use POST"}</code></pre>
+
+<h3>Live suggestion while typing (website)</h3>
+<p>The quick-report form calls the API as the user types, at most once every 400 ms (a <b>debounce</b>), and shows the suggestion. This is the "interactive prediction system" rubric item.</p>
+<pre><span class="label">JavaScript · quick report form</span><code>const box = document.querySelector("#message");
+const out = document.querySelector("#ai-suggestion");
+let timer;
+
+box.addEventListener("input", () => {
+  clearTimeout(timer);
+  timer = setTimeout(async () => {
+    const text = box.value.trim();
+    if (text.length &lt; 10) { out.textContent = ""; return; }
+    try {
+      const res = await fetch("/api/classify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": window.csrfToken },
+        body: JSON.stringify({ text }),
+      });
+      if (!res.ok) throw new Error(res.status);
+      const r = await res.json();
+      const why = r.top_words.map(w =&gt; w[0]).join(", ");
+      out.textContent = `Looks like: ${r.label.replace("_", " ")} (${Math.round(r.confidence * 100)}%) because of: ${why}`;
+    } catch {
+      out.textContent = "";            // the form still works without the AI
+    }
+  }, 400);
+});</code></pre>
+
+<h3>Java Relief Desk client</h3>
+<p>The OODP team's <code>AiClient</code> calls the same endpoint with Java's built-in <code>HttpClient</code>:</p>
+<pre><span class="label">Java · AiClient.java</span><code>public class AiClient {
+    private final HttpClient http = HttpClient.newHttpClient();
+    private final String url;        // e.g. "https://server/api/classify", from AppConfig
+    private final String apiKey;
+
+    public AiClient(String url, String apiKey) { this.url = url; this.apiKey = apiKey; }
+
+    public String classify(String text) throws IOException, InterruptedException {
+        String body = "{\"text\":" + jsonString(text) + "}";
+        HttpRequest req = HttpRequest.newBuilder(URI.create(url))
+                .header("Content-Type", "application/json")
+                .header("X-API-Key", apiKey)
+                .timeout(Duration.ofSeconds(5))
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+        HttpResponse&lt;String&gt; res = http.send(req, HttpResponse.BodyHandlers.ofString());
+        if (res.statusCode() != 200) throw new IOException("AI service returned " + res.statusCode());
+        return res.body();           // parse with a JSON library, or a small hand-written parser
+    }
+
+    private static String jsonString(String s) {
+        return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\"";
+    }
+}</code></pre>
+
+<h3>Store every prediction</h3>
+<p>The team brief's <code>predictions</code> table records what the AI said, so you can measure it later and retrain from corrections:</p>
+<pre><span class="label">SQL</span><code>CREATE TABLE predictions (
+  id            INT AUTO_INCREMENT PRIMARY KEY,
+  message_id    INT NOT NULL,
+  category      VARCHAR(32) NOT NULL,
+  confidence    DECIMAL(5,4) NOT NULL,
+  top_words     JSON NOT NULL,
+  model_version VARCHAR(32) NOT NULL,
+  created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (message_id) REFERENCES messages(id)
+) DEFAULT CHARSET = utf8mb4;</code></pre>
+
+<h2>Hand-over checklist for the web team</h2>
+<ul>
+<li>Files: <code>php/SahayogClassifier.php</code>, <code>models/sahayog_model.json</code> (keep the model file outside the public web folder).</li>
+<li>Contract: <code>predict($text)</code> returns <code>label</code>, <code>confidence</code>, <code>probabilities</code>, <code>top_words</code>, <code>model_version</code>.</li>
+<li>Rule: if <code>confidence &lt; 0.5</code>, show "Not sure, please review" instead of a category.</li>
+<li>Never block a report because the AI failed: catch exceptions and save the message anyway.</li>
+<li>Run <code>php php/parity_test.php</code> on the student server once after deployment.</li>
+</ul>
+
+<h2>Check your understanding</h2>
+<div class="quiz">
+<details><summary>Why can PHP run a model trained in scikit-learn?</summary>Because prediction for TF-IDF + Logistic Regression is plain arithmetic on stored numbers: count words, multiply by idf, normalise, multiply by weights, add biases, softmax. We export the numbers to JSON and rewrite that arithmetic in PHP.</details>
+<details><summary>How do you know the PHP version is correct?</summary>The parity test: 505 cases (500 real tweets + edge cases) with Python's cleaned text, label and probabilities. PHP matches every cleaned text and every label, and probabilities to within 0.00005.</details>
+<details><summary>Why subtract the maximum score before computing softmax?</summary>To avoid overflow: exp of a large number becomes infinity. Subtracting the same value from every score doesn't change the softmax result, because it cancels in the division.</details>
+<details><summary>What happens if the AI part crashes during a real report?</summary>The endpoint catches the exception, logs it, and returns an error. The form still submits the message, so a coordinator still sees it, just without an AI suggestion. The AI must never stop a cry for help from being recorded.</details>
+<details><summary>Why store <code>model_version</code> with every prediction?</summary>After retraining there are several models over time. The version tells you which model made which prediction, which you need to compare models fairly and to explain any decision later.</details>
+</div>
+
+<h2>Checklist</h2>
+<ul class="checklist">
+<li><label><input type="checkbox"> <code>sahayog_model.json</code> exported (about 3.6 MB)</label></li>
+<li><label><input type="checkbox"> <code>parity_test.php</code> prints PASS on my PC</label></li>
+<li><label><input type="checkbox"> The API answers with curl</label></li>
+<li><label><input type="checkbox"> Handed over to the web team; live suggestion works in the quick-report form</label></li>
+<li><label><input type="checkbox"> Java team can call the API</label></li>
+<li><label><input type="checkbox"> Parity test passes on the student server</label></li>
+</ul>
+
+<div class="pager"></div>
+</main>
+</div>
+<script src="assets/guide.js"></script>
+</body>
+</html>

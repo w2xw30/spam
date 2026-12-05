@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>0. Set up your tools · Sahayog AI guide</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="layout">
+<nav id="side"></nav>
+<main>
+
+<h1>0. Set up your tools</h1>
+<p class="lead">Get a working Python environment and open your first notebook. One evening.</p>
+<div class="meta"><span>Time: 1–2 hours</span><span>Deadline: before 14 Dec</span></div>
+
+<h2>What you need and why</h2>
+<table>
+<tr><th>Tool</th><th>What it is</th><th>Why you need it</th></tr>
+<tr><td><b>Python 3.14</b></td><td>The language</td><td>Already installed on your PC</td></tr>
+<tr><td><b>Virtual environment</b> (<code>.venv</code>)</td><td>A private folder of Python libraries just for this project</td><td>So library versions for Sahayog never clash with other projects, and teammates can install exactly the same versions</td></tr>
+<tr><td><b>pandas</b> 3.1</td><td>Tables of data (you know it)</td><td>Loading, filtering and counting tweets</td></tr>
+<tr><td><b>NumPy</b> 2.5</td><td>Fast arrays and maths</td><td>Used under the hood by everything; you will use it for small calculations</td></tr>
+<tr><td><b>scikit-learn</b> 1.9</td><td>The main machine-learning library in Python</td><td>Turning text into numbers, training models, measuring them</td></tr>
+<tr><td><b>matplotlib</b> 3.11</td><td>Charts</td><td>EDA charts and results for your report</td></tr>
+<tr><td><b>joblib</b></td><td>Saves Python objects to disk</td><td>Saving a trained model so you don't retrain every time</td></tr>
+<tr><td><b>Jupyter</b></td><td>Notebooks: code in cells, output right under each cell</td><td>Perfect for learning and exploring: run a bit, look, run the next bit</td></tr>
+</table>
+
+<div class="box ok"><span class="t">Already done for you</span>The virtual environment exists at <code>D:\Herald\Ekya\ai\.venv</code> with all of the above installed, and the datasets are downloaded in <code>D:\Herald\Ekya\ai\data\raw</code>. You still need to learn how to do this yourself (teammates and the examiner will ask), so read every step.</div>
+
+<h2>Step 1: Open a terminal in the project</h2>
+<p>Open PowerShell (or the terminal inside VS Code) and go to the AI folder:</p>
+<pre><span class="label">PowerShell</span><code>cd D:\Herald\Ekya\ai</code></pre>
+
+<h2>Step 2: Understand the virtual environment</h2>
+<p>This is how it was created (you don't need to run it again):</p>
+<pre><span class="label">PowerShell · for reference</span><code>python -m venv .venv                     # create the private library folder
+.venv\Scripts\python -m pip install pandas scikit-learn matplotlib jupyter</code></pre>
+<p>Now <b>activate</b> it. Activating means "for this terminal, use the Python inside <code>.venv</code>":</p>
+<pre><span class="label">PowerShell</span><code>.venv\Scripts\Activate.ps1</code></pre>
+<p>Your prompt now starts with <code>(.venv)</code>. Check it worked:</p>
+<pre><span class="label">PowerShell</span><code>python -c "import pandas, sklearn, matplotlib, numpy; print(pandas.__version__, sklearn.__version__, matplotlib.__version__, numpy.__version__)"</code></pre>
+<pre class="output"><code>3.1.1 1.9.1 3.11.2 2.5.5</code></pre>
+<div class="box bad"><span class="t">Common error: "running scripts is disabled on this system"</span>Windows blocks the activation script by default. Run this once, then try again:<br><code>Set-ExecutionPolicy -Scope CurrentUser RemoteSigned</code></div>
+
+<h2>Step 3: Create the folders</h2>
+<pre><span class="label">PowerShell</span><code>mkdir notebooks, src, models, php, reports\figures, data\processed</code></pre>
+
+<h2>Step 4: Write requirements.txt</h2>
+<p>This file lists the exact library versions, so anyone (a teammate, the examiner) can rebuild your environment. It is a rubric item: <i>"clear documentation and reproducible implementation"</i>. Create <code>D:\Herald\Ekya\ai\requirements.txt</code> with:</p>
+<pre><span class="label">requirements.txt</span><code>pandas==3.1.1
+numpy==2.5.5
+scikit-learn==1.9.1
+matplotlib==3.11.2
+joblib==1.6.0
+jupyter==1.1.1</code></pre>
+<p>A teammate then rebuilds everything with:</p>
+<pre><span class="label">PowerShell · for teammates</span><code>python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt</code></pre>
+
+<h2>Step 5: Start Jupyter</h2>
+<pre><span class="label">PowerShell (with .venv active)</span><code>jupyter lab</code></pre>
+<p>A browser tab opens. In the left panel, open the <code>notebooks</code> folder, then <b>File → New → Notebook</b>, and choose the Python 3 kernel. Rename it <code>00_check.ipynb</code>.</p>
+<div class="box idea"><span class="t">Prefer VS Code?</span>Install the "Python" and "Jupyter" extensions, open the <code>ai</code> folder, create <code>notebooks/00_check.ipynb</code>, and when asked for a kernel pick <code>.venv (Python 3.14)</code>. Everything in this guide works the same way.</div>
+
+<h3>Notebook basics (2 minutes)</h3>
+<ul>
+<li>A notebook is a list of <b>cells</b>. Type code in a cell, press <kbd>Shift</kbd>+<kbd>Enter</kbd> to run it and move to the next.</li>
+<li>Variables survive between cells. If you run cell 5 before cell 2, you can get confusing errors. When in doubt: <b>Kernel → Restart Kernel and Run All Cells</b>.</li>
+<li>The last line of a cell is displayed automatically, so a cell ending in <code>df.head()</code> shows a table.</li>
+<li><b>Markdown cells</b> hold notes instead of code: click a cell, press <kbd>Esc</kbd> then <kbd>M</kbd> (or choose "Markdown" in the toolbar), type, then <kbd>Shift</kbd>+<kbd>Enter</kbd>. Use them to write the reason for each step; they become your report notes. <kbd>Esc</kbd> then <kbd>Y</kbd> turns a cell back into code.</li>
+<li><kbd>Esc</kbd> then <kbd>A</kbd> / <kbd>B</kbd> adds a cell above / below. Name notebooks by page: <code>02_prepare.ipynb</code>, <code>03_eda.ipynb</code>, …</li>
+</ul>
+
+<h2>Step 6: Your first cell</h2>
+<p>Paste this into the first cell of <code>00_check.ipynb</code> and run it:</p>
+<pre><span class="label">notebook 00 · cell 1</span><code>import sys
+from pathlib import Path
+import pandas as pd
+import sklearn
+
+print("Python   :", sys.version.split()[0])
+print("Running from:", sys.executable)        # should end in .venv\Scripts\python.exe
+print("pandas   :", pd.__version__)
+print("sklearn  :", sklearn.__version__)
+
+RAW = Path("../data/raw")                      # ".." means "go up one folder" from notebooks\
+for p in sorted(RAW.rglob("*.json"))[:4]:
+    print(p, round(p.stat().st_size / 1e6, 1), "MB")</code></pre>
+<pre class="output"><code>Python   : 3.14.5
+Running from: D:\Herald\Ekya\ai\.venv\Scripts\python.exe
+pandas   : 3.1.1
+sklearn  : 1.9.1
+..\data\raw\crisisbench\humanitarian\dev.json 5.1 MB
+..\data\raw\crisisbench\humanitarian\test.json 9.8 MB
+..\data\raw\crisisbench\humanitarian\train.json 34.7 MB
+..\data\raw\crisisbench\informativeness\dev.json 5.8 MB</code></pre>
+<div class="box bad"><span class="t">Common errors</span>
+<b><code>ModuleNotFoundError: No module named 'pandas'</code></b>: the notebook is using the wrong Python. Check <code>sys.executable</code>. Pick the <code>.venv</code> kernel.<br>
+<b>No files printed</b>: the notebook isn't inside <code>ai\notebooks\</code>, so <code>../data/raw</code> points to the wrong place. Run <code>Path.cwd()</code> to see where you are.</div>
+
+<h2>What is in data\raw?</h2>
+<table>
+<tr><th>Folder</th><th>Contents</th><th>Used for</th></tr>
+<tr><td><code>crisisbench\humanitarian\</code></td><td>141,533 tweets from many disasters, each with a "humanitarian" label</td><td>Main training data + the Nepal test set</td></tr>
+<tr><td><code>crisisbench\informativeness\</code></td><td>Same tweets with a simpler informative / not label</td><td>Not used (we only need the humanitarian labels)</td></tr>
+<tr><td><code>humaid\{earthquake,flood,hurricane,fire}\</code></td><td>76,484 tweets from 2016–2019 disasters, cleaner labels</td><td>Extra training data</td></tr>
+<tr><td><code>geo\nepal-municipalities.geojson</code></td><td>Map shapes of Nepal's local levels (MIT licence)</td><td>Place matching on page 10</td></tr>
+<tr><td><code>SOURCES.md</code></td><td>Where each file came from, licence, citation</td><td>Your report's references</td></tr>
+</table>
+<div class="box warn"><span class="t">Licence: CC BY-NC-SA 4.0</span>Both tweet datasets allow non-commercial use with attribution. Sahayog is a student project, so you're fine. Cite them in your report (the citations are in <code>SOURCES.md</code>). Never commit the raw tweet files to a public GitHub repo; add <code>data/raw/</code> to <code>.gitignore</code> and tell people how to download them instead.</div>
+
+<h2>Step 7: Git for the AI folder</h2>
+<p>Git is a rubric item in every module ("Git used to manage and submit the project code", "clean and well-organised repository", branches and tags). The AI folder lives inside the team's repository. Two rules: <b>commit small and often</b>, and <b>never commit data you're not allowed to share</b>.</p>
+<p>Create <code>ai/.gitignore</code>:</p>
+<pre><span class="label">ai/.gitignore</span><code># Python environment and caches
+.venv/
+__pycache__/
+.ipynb_checkpoints/
+
+# datasets: licence (CC BY-NC-SA) and size. Anyone can re-download them (see data/raw/SOURCES.md)
+data/raw/
+data/processed/
+
+# coordinator feedback contains real people's messages: private, never commit
+data/feedback/
+
+# big, reproducible by running the notebooks
+models/*.joblib
+reports/audit_*.csv
+body.json</code></pre>
+<p>Do commit: notebooks, <code>src/</code>, <code>php/</code>, <code>retrain.py</code>, <code>requirements.txt</code>, <code>README.md</code>, <code>data/raw/SOURCES.md</code> (use <code>git add -f</code> for this one file), and <code>models/sahayog_model.json</code> + <code>models/places.csv</code> (the web team needs them).</p>
+<p>A good rhythm: one branch per page or feature, merge when it works, tag each milestone.</p>
+<pre><span class="label">PowerShell · typical workflow</span><code>git checkout -b ai/data-prep                  # new branch for page 2
+git add ai/notebooks/02_prepare.ipynb
+git commit -m "AI: prepare train/test data, split by event, leakage check"
+git push -u origin ai/data-prep               # then open a pull request and merge into main
+
+git checkout main
+git pull
+git tag -a v0.1-progress -m "14 Dec progress meeting"
+git push origin v0.1-progress</code></pre>
+<div class="box idea"><span class="t">Good commit messages</span>Say what changed and why, in one line: <i>"AI: add class weights, actionable recall 52% → 74%"</i>. Your commit history becomes evidence of your process, and the OODP rubric explicitly rewards branching, merging and tags.</div>
+
+<h2>Check your understanding</h2>
+<div class="quiz">
+<details><summary>Why use a virtual environment instead of installing libraries globally?</summary>Each project gets its own library versions. Without it, upgrading pandas for another project could break Sahayog. It also lets <code>requirements.txt</code> describe exactly what the project needs, so it can be rebuilt on any machine.</details>
+<details><summary>What is a notebook kernel?</summary>The running Python process behind the notebook. It remembers variables between cells. Restarting it wipes everything, which is useful to check your notebook runs top to bottom without hidden state.</details>
+<details><summary>Why is <code>data/raw</code> never edited?</summary>So you can always get back to the original. All cleaning happens in code, which writes new files to <code>data/processed</code>. Anyone can rerun the code and get the same result. That is what "reproducible" means.</details>
+</div>
+
+<h2>Checklist</h2>
+<ul class="checklist">
+<li><label><input type="checkbox"> I can activate <code>.venv</code> and see the version numbers</label></li>
+<li><label><input type="checkbox"> I created the folders (notebooks, src, models, php, reports\figures, data\processed)</label></li>
+<li><label><input type="checkbox"> I wrote <code>requirements.txt</code></label></li>
+<li><label><input type="checkbox"> I ran <code>00_check.ipynb</code> and saw the JSON files listed</label></li>
+<li><label><input type="checkbox"> I added <code>.venv/</code> and <code>data/raw/</code> to <code>.gitignore</code></label></li>
+</ul>
+
+<div class="pager"></div>
+</main>
+</div>
+<script src="assets/guide.js"></script>
+</body>
+</html>

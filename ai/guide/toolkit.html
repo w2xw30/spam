@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Toolkit: Python, pandas, NumPy, PHP · Sahayog AI guide</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="layout">
+<nav id="side"></nav>
+<main>
+
+<h1>Toolkit: every Python, pandas, NumPy and PHP feature this guide uses</h1>
+<p class="lead">You know the basics. This page fills the gaps: every construct that appears in the guide's code, each with a tiny example you can run. When a line of code on another page confuses you, look it up here.</p>
+<div class="meta"><span>Use as a reference, not a page to finish in one go</span><span>Notebook: toolkit.ipynb (for practice)</span></div>
+
+<h2>Python</h2>
+
+<h3>f-strings and number formatting</h3>
+<p>An f-string puts values inside text: <code>f"... {value} ..."</code>. After a colon you can control the format.</p>
+<pre><span class="label">notebook T · cell 1</span><code>x = 0.45339
+n = 144535
+name = "request"
+print(f"{x:.3f}")         # 3 decimals
+print(f"{x:.0%}")         # as a percentage, 0 decimals
+print(f"{n:,}")           # thousands separator
+print(f"[{name:16s}]")    # pad text to 16 characters
+print(f"[{n:8d}]")        # pad an integer to 8 characters
+print(f"{-1.034:+.2f}")   # always show the sign</code></pre>
+<pre class="output"><code>0.453
+45%
+144,535
+[request         ]
+[  144535]
+-1.03</code></pre>
+
+<h3>List comprehensions and dict comprehensions</h3>
+<p>A short way to build a list or dictionary from a loop: <code>[expression for item in items if condition]</code>.</p>
+<pre><span class="label">notebook T · cell 2</span><code>words = ["need", "a", "food", "now", "tents"]
+long_words = [w for w in words if len(w) >= 4]
+lengths = {w: len(w) for w in words}
+print(long_words)
+print(lengths)
+
+# the same first line written as a normal loop:
+long_words = []
+for w in words:
+    if len(w) >= 4:
+        long_words.append(w)</code></pre>
+<pre class="output"><code>['need', 'food', 'tents']
+{'need': 4, 'a': 1, 'food': 4, 'now': 3, 'tents': 5}</code></pre>
+
+<h3>zip, enumerate, sorted with a key, lambda</h3>
+<ul>
+<li><code>zip(a, b)</code> walks two lists side by side, giving pairs.</li>
+<li><code>enumerate(items)</code> gives <code>(position, item)</code> pairs.</li>
+<li><code>lambda x: ...</code> is a tiny unnamed function, often used as a sort key.</li>
+<li><code>sorted(items, key=f)</code> sorts by <code>f(item)</code>. A minus sign or <code>reverse=True</code> sorts biggest first.</li>
+</ul>
+<pre><span class="label">notebook T · cell 3</span><code>classes = ["damage", "request", "not_actionable"]
+proba = [0.10, 0.75, 0.15]
+
+pairs = list(zip(classes, proba))
+print(pairs)
+ranked = sorted(pairs, key=lambda pair: -pair[1])     # sort by the probability, biggest first
+print(ranked[0])
+for i, (cls, p) in enumerate(ranked):
+    print(i, cls, p)</code></pre>
+<pre class="output"><code>[('damage', 0.1), ('request', 0.75), ('not_actionable', 0.15)]
+('request', 0.75)
+0 request 0.75
+1 not_actionable 0.15
+2 damage 0.1</code></pre>
+
+<h3>Dictionaries: get, in, Counter, sets</h3>
+<pre><span class="label">notebook T · cell 4</span><code>from collections import Counter
+
+label_map = {"requests_or_needs": "request", "terrorism_related": None}
+print(label_map.get("requests_or_needs"))        # value
+print(label_map.get("unknown_label", "missing"))  # default when the key isn't there
+print("terrorism_related" in label_map)           # is the key present?
+
+c = Counter("need help need food need water".split())
+print(c.most_common(2))
+
+seen = set(["a", "b"])
+print("b" in seen, "z" in seen)       # checking membership in a set is very fast</code></pre>
+<pre class="output"><code>request
+missing
+True
+[('need', 3), ('help', 1)]
+True False</code></pre>
+
+<h3>Files, paths and JSON</h3>
+<ul>
+<li><code>Path</code> joins folders with <code>/</code> and works on Windows and Linux alike.</li>
+<li><code>with open(...) as f:</code> opens a file and closes it automatically, even if an error happens.</li>
+<li>Always give <code>encoding="utf-8"</code> on Windows.</li>
+</ul>
+<pre><span class="label">notebook T · cell 5</span><code>import json
+from pathlib import Path
+
+folder = Path("../reports")
+file = folder / "toolkit_demo.json"
+folder.mkdir(parents=True, exist_ok=True)          # create it if needed, no error if it exists
+
+with open(file, "w", encoding="utf-8") as f:
+    json.dump({"label": "request", "confidence": 0.99}, f)
+with open(file, encoding="utf-8") as f:
+    data = json.load(f)
+print(data["label"], file.exists(), file.name, file.suffix)</code></pre>
+<pre class="output"><code>request True toolkit_demo.json .json</code></pre>
+
+<h3>Functions, docstrings, exceptions, imports</h3>
+<pre><span class="label">notebook T · cell 6</span><code>def safe_ratio(a, b):
+    """Return a / b, or 0.0 when b is zero."""
+    try:
+        return a / b
+    except ZeroDivisionError:
+        return 0.0
+
+print(safe_ratio(37, 92), safe_ratio(5, 0))
+print(safe_ratio.__doc__)
+
+import sys
+sys.path.append("../src")      # add a folder to the places Python searches for modules
+# from sahayog_text import clean_text    &lt;- this then works (page 4)</code></pre>
+<pre class="output"><code>0.40217391304347827 0.0
+Return a / b, or 0.0 when b is zero.</code></pre>
+
+<h2>pandas</h2>
+
+<h3>Selecting, filtering, boolean masks</h3>
+<p>A comparison on a column gives a column of True/False (a <b>mask</b>). Putting a mask inside <code>df[...]</code> keeps the True rows. <code>~</code> means NOT, <code>&amp;</code> AND, <code>|</code> OR. Use brackets around each condition.</p>
+<pre><span class="label">notebook T · cell 7</span><code>import pandas as pd
+
+df = pd.DataFrame({
+    "text": ["need food", "pray for nepal", "road damaged", "need tents", "donate now"],
+    "label": ["request", "not_actionable", "damage", "request", "help_offered"],
+    "event": ["nepal", "nepal", "haiti", "haiti", "nepal"],
+})
+mask = df["event"] == "nepal"
+print(mask.tolist())
+print(df[mask])
+print(df[~mask & (df["label"] == "request")])
+print(df[df["label"].isin(["request", "damage"])]["text"].tolist())</code></pre>
+<pre class="output"><code>[True, True, False, False, True]
+             text           label  event
+0       need food         request  nepal
+1  pray for nepal  not_actionable  nepal
+4      donate now    help_offered  nepal
+         text    label  event
+3  need tents  request  haiti
+['need food', 'road damaged', 'need tents']</code></pre>
+
+<h3>map, .str, value_counts, crosstab</h3>
+<pre><span class="label">notebook T · cell 8</span><code>df["short"] = df["label"].map({"request": "R", "damage": "D"})   # missing keys become NaN
+df["n_words"] = df["text"].str.split().str.len()
+df["upper"] = df["text"].map(str.upper)                         # map also takes a function
+print(df[["label", "short", "n_words", "upper"]])
+print(df["label"].value_counts())
+print(df["label"].value_counts(normalize=True).round(2))
+print(pd.crosstab(df["event"], df["label"]))</code></pre>
+<pre class="output"><code>            label short  n_words           upper
+0         request     R        2       NEED FOOD
+1  not_actionable   NaN        3  PRAY FOR NEPAL
+2          damage     D        2    ROAD DAMAGED
+3         request     R        2      NEED TENTS
+4    help_offered   NaN        2      DONATE NOW
+label
+request           2
+not_actionable    1
+damage            1
+help_offered      1
+Name: count, dtype: int64
+label
+request           0.4
+not_actionable    0.2
+damage            0.2
+help_offered      0.2
+Name: proportion, dtype: float64
+label  damage  help_offered  not_actionable  request
+event                                               
+haiti       1             0               0        1
+nepal       0             1               1        1</code></pre>
+
+<h3>Cleaning and combining tables</h3>
+<pre><span class="label">notebook T · cell 9</span><code>more = pd.DataFrame({"text": ["need food", "help!"], "label": ["request", None], "event": ["chile", "chile"]})
+both = pd.concat([df[["text", "label", "event"]], more], ignore_index=True)   # stack rows
+print(len(both))
+both = both.dropna(subset=["label"])                 # drop rows where label is missing
+both = both.drop_duplicates(subset="text")           # keep the first of each text
+print(len(both))
+print(both.groupby("event")["text"].count())
+print(both.sample(2, random_state=0)["text"].tolist())   # same "random" rows every run
+print(both.iloc[0]["text"], "|", both.loc[both.index[0], "label"])</code></pre>
+<pre class="output"><code>7
+5
+event
+haiti    2
+nepal    3
+Name: text, dtype: int64
+['road damaged', 'need food']
+need food | request</code></pre>
+
+<h2>NumPy</h2>
+<pre><span class="label">notebook T · cell 10</span><code>import numpy as np
+
+X = np.array([[1, 0, 2],
+              [0, 3, 1]])           # 2 rows (messages) x 3 columns (words)
+w = np.array([0.5, -1.0, 2.0])     # one weight per word
+print(X.shape)
+print(X @ w)                       # matrix x vector: one score per row
+print(X.sum(axis=0), X.sum(axis=1))   # axis=0 down the columns, axis=1 across each row
+scores = np.array([0.2, 3.1, -0.5, 1.4])
+print(np.argmax(scores), np.argsort(scores), np.argsort(scores)[::-1][:2])
+print(np.round(np.exp(scores) / np.exp(scores).sum(), 3))    # softmax by hand
+print(X / np.linalg.norm(X, axis=1, keepdims=True))         # each row scaled to length 1</code></pre>
+<pre class="output"><code>(2, 3)
+[ 4.5 -1. ]
+[1 3 3] [3 4]
+1 [2 0 3 1] [1 3]
+[0.043 0.79  0.022 0.144]
+[[0.4472136  0.         0.89442719]
+ [0.         0.9486833  0.31622777]]</code></pre>
+<ul>
+<li><code>@</code> multiplies matrices. Each row of <code>X</code> times <code>w</code>, summed, gives that row's score.</li>
+<li><code>argmax</code> = position of the biggest value; <code>argsort</code> = positions that would sort the array; <code>[::-1]</code> reverses.</li>
+<li><code>keepdims=True</code> keeps the result as a column, so dividing works row by row (this automatic stretching is called <b>broadcasting</b>).</li>
+</ul>
+
+<h3>Sparse matrices</h3>
+<pre><span class="label">notebook T · cell 11</span><code>from scipy.sparse import csr_matrix
+
+S = csr_matrix(np.array([[0, 0, 0.7, 0, 0.3],
+                         [0.9, 0, 0, 0, 0]]))
+print(S.shape, "non-zero:", S.nnz)
+row = S[0]
+print(row.indices, row.data)     # which columns are non-zero, and their values
+print(S.toarray())               # back to a normal array: only for small pieces!</code></pre>
+<pre class="output"><code>(2, 5) non-zero: 3
+[2 4] [0.7 0.3]
+[[0.  0.  0.7 0.  0.3]
+ [0.9 0.  0.  0.  0. ]]</code></pre>
+
+<h2>The scikit-learn pattern</h2>
+<p>Almost every scikit-learn object follows the same few methods. Once you know them, every page reads the same way:</p>
+<table>
+<tr><th>Method / attribute</th><th>Means</th></tr>
+<tr><td><code>obj.fit(X, y)</code></td><td>Learn from training data</td></tr>
+<tr><td><code>vec.transform(X)</code></td><td>Apply what was learned (vectorizers)</td></tr>
+<tr><td><code>vec.fit_transform(X)</code></td><td>Both in one step: training data only</td></tr>
+<tr><td><code>model.predict(X)</code></td><td>Predicted labels</td></tr>
+<tr><td><code>model.predict_proba(X)</code></td><td>Probability of every class (columns in <code>model.classes_</code> order)</td></tr>
+<tr><td>attributes ending in <code>_</code></td><td>Learned during fit: <code>vocabulary_</code>, <code>idf_</code>, <code>coef_</code>, <code>intercept_</code>, <code>classes_</code></td></tr>
+<tr><td><code>pipe.named_steps["tfidf"]</code></td><td>Get one step out of a Pipeline</td></tr>
+<tr><td><code>random_state=…</code></td><td>Fixes randomness so results repeat exactly</td></tr>
+<tr><td><code>n_jobs=-1</code></td><td>Use all CPU cores</td></tr>
+</table>
+
+<h2>PHP (for pages 9–11)</h2>
+<p>You use PHP in the Full Stack module. These are the less common features in the guide's PHP files.</p>
+<pre><span class="label">file reports/toolkit_demo.php</span><code>&lt;?php
+declare(strict_types=1);            // no silent type conversion: catches bugs early
+
+$scores = ['damage' =&gt; 0.1, 'request' =&gt; 0.75];   // associative array (like a Python dict)
+$list = [3, 1, 2];                                  // list (keys 0, 1, 2)
+
+foreach ($scores as $label =&gt; $p) {                 // loop with keys and values
+    echo "$label=$p ";
+}
+echo "\n";
+
+echo $scores['missing'] ?? 'default', "\n";        // ?? : use the right side if the left is missing/null
+
+$double = fn($x) =&gt; $x * 2;                         // arrow function (like a Python lambda)
+print_r(array_map($double, $list));                 // apply to each item
+print_r(array_values(array_filter($list, fn($x) =&gt; $x &gt; 1)));   // keep matching items
+
+$total = 0;
+$add = function (int $n) use (&amp;$total) { $total += $n; };   // closure that changes $total
+$add(5); $add(7);
+echo "total=$total\n";
+
+arsort($scores);                                    // sort by value, biggest first, keep keys
+echo array_key_first($scores), "\n";
+
+echo preg_replace('~[^a-z0-9]+~', ' ', 'help!!! now'), "\n";   // regex replace (~ is the delimiter)
+echo preg_match('~\btrapped\b~', 'two trapped people'), "\n";   // 1 = found
+
+$json = json_encode(['label' =&gt; 'request', 'top' =&gt; [['need', 1.5]]]);
+echo $json, "\n";
+$back = json_decode($json, true);                   // true = arrays instead of objects
+echo $back['top'][0][0], "\n";
+
+try {
+    json_decode('{broken', true, 512, JSON_THROW_ON_ERROR);
+} catch (Throwable $e) {                            // Throwable catches errors and exceptions
+    echo "caught: ", $e-&gt;getMessage(), "\n";
+}
+printf("%.3f | %5d | %-8s|\n", 0.45339, 42, 'left');   // like Python formatting</code></pre>
+<pre><span class="label">PowerShell · from the ai folder</span><code>php reports/toolkit_demo.php</code></pre>
+<pre class="output"><code>damage=0.1 request=0.75 
+default
+Array
+(
+    [0] =&gt; 6
+    [1] =&gt; 2
+    [2] =&gt; 4
+)
+Array
+(
+    [0] =&gt; 3
+    [1] =&gt; 2
+)
+total=12
+request
+help now
+1
+{"label":"request","top":[["need",1.5]]}
+need
+caught: Syntax error
+0.453 |    42 | left    |</code></pre>
+<table>
+<tr><th>Also in the guide's classes</th><th>Means</th></tr>
+<tr><td><code>final class X</code></td><td>Cannot be extended (subclassed)</td></tr>
+<tr><td><code>private array $terms;</code></td><td>Typed property only the class itself can use</td></tr>
+<tr><td><code>public static function clean()</code></td><td>Called on the class, no object needed: <code>SahayogClassifier::clean($t)</code></td></tr>
+<tr><td><code>private const NAME = [...]</code></td><td>A constant inside the class: <code>self::NAME</code></td></tr>
+<tr><td><code>function fail(...): never</code></td><td>A function that never returns (it always exits or throws)</td></tr>
+<tr><td><code>?int</code></td><td>"an int or null"</td></tr>
+<tr><td><code>__DIR__</code></td><td>The folder of the current PHP file, so paths work wherever you run it from</td></tr>
+</table>
+
+<h2>Where to read more</h2>
+<ul>
+<li>scikit-learn user guide (text features, linear models, cross-validation): scikit-learn.org/stable/user_guide.html</li>
+<li>pandas "10 minutes to pandas": pandas.pydata.org/docs/user_guide/10min.html</li>
+<li>NumPy for absolute beginners: numpy.org/doc/stable/user/absolute_beginners.html</li>
+<li>Regular expressions practice: regex101.com</li>
+<li>PHP manual (search any function name): php.net/manual</li>
+</ul>
+
+<div class="pager"></div>
+</main>
+</div>
+<script src="assets/guide.js"></script>
+</body>
+</html>

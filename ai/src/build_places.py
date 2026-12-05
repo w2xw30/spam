@@ -1,0 +1,137 @@
+"""Step 0: turn the Nepal local-level map (geojson) into a list of places with a centre point.
+The PHP site uses this list to find place names inside messages and to put pins on the map.
+
+Output: database/places.csv and database/seed_places.sql
+Run: python src/build_places.py
+"""
+import csv
+import json
+
+from common import RAW_DIR, AI_DIR
+
+DB_DIR = AI_DIR.parent / "database"
+
+PROVINCES = {
+    "Koshi": ["Taplejung", "Panchthar", "Ilam", "Jhapa", "Morang", "Sunsari", "Dhankuta", "Terathum",
+              "Sankhuwasabha", "Bhojpur", "Solukhumbu", "Okhaldhunga", "Khotang", "Udayapur"],
+    "Madhesh": ["Saptari", "Siraha", "Dhanusa", "Mahottari", "Sarlahi", "Bara", "Parsa", "Rautahat"],
+    "Bagmati": ["Sindhuli", "Ramechhap", "Dolakha", "Sindhupalchowk", "Kavrepalanchok", "Lalitpur",
+                "Bhaktapur", "Kathmandu", "Nuwakot", "Rasuwa", "Dhading", "Makwanpur", "Chitwan"],
+    "Gandaki": ["Gorkha", "Lamjung", "Tanahun", "Syangja", "Kaski", "Manag", "Mustang", "Myagdi",
+                "Parbat", "Baglung", "Nawalparasi"],
+    "Lumbini": ["Gulmi", "Palpa", "Rupandehi", "Kapilbastu", "Arghakhanchi", "Pyuthan", "Rolpa",
+                "Rukum", "Dang", "Banke", "Bardiya"],
+    "Karnali": ["Salyan", "Surkhet", "Dailekh", "Jajarkot", "Dolpa", "Jumla", "Kalikot", "Mugu", "Humla"],
+    "Sudurpashchim": ["Bajura", "Bajhang", "Achham", "Doti", "Kailali", "Kanchanpur", "Dadeldhura",
+                      "Baitadi", "Darchula"],
+}
+DISTRICT_TO_PROVINCE = {d: p for p, ds in PROVINCES.items() for d in ds}
+
+# other common spellings people type
+DISTRICT_ALT_NAMES = {
+    "Sindhupalchowk": "sindhupalchok|sindupalchok",
+    "Kavrepalanchok": "kavre|kabhre|kavrepalanchowk",
+    "Dhanusa": "dhanusha",
+    "Manag": "manang",
+    "Terathum": "tehrathum",
+    "Makwanpur": "makawanpur",
+    "Nawalparasi": "nawalpur",
+    "Kapilbastu": "kapilvastu",
+    "Udayapur": "udaypur",
+}
+
+# well-known short names for some municipalities
+LOCAL_ALT_NAMES = {
+    "Madhyapur Thimi": "thimi",
+    "Chautara Sangachokgadhi": "chautara",
+    "Shankharapur": "sankhu",
+    "Tokha": "tokha|jhor",
+    "Budhanilkantha": "budhanilkantha|budanilkantha",
+    "Pokhara Lekhnath": "pokhara",
+    "Besishahar": "besisahar|besi sahar",
+    "Bharatpur": "narayangarh|narayanghat",
+    "Gosaikunda": "dhunche",
+}
+
+LOCAL_LEVELS = {"Gaunpalika", "Nagarpalika", "Upamahanagarpalika", "Mahanagarpalika",
+                "gaupaika", "maha Nagarpalika"}
+
+
+def polygon_centre(ring):
+    """Centre of a polygon using the shoelace formula."""
+    area = cx = cy = 0.0
+    for i in range(len(ring) - 1):
+        x1, y1 = ring[i][0], ring[i][1]
+        x2, y2 = ring[i + 1][0], ring[i + 1][1]
+        cross = x1 * y2 - x2 * y1
+        area += cross
+        cx += (x1 + x2) * cross
+        cy += (y1 + y2) * cross
+    if area == 0:
+        return ring[0][0], ring[0][1], 0
+    area /= 2
+    return cx / (6 * area), cy / (6 * area), abs(area)
+
+
+def feature_centre(geometry):
+    if geometry["type"] == "Polygon":
+        rings = [geometry["coordinates"][0]]
+    else:
+        rings = [poly[0] for poly in geometry["coordinates"]]
+    # take the biggest piece if there are several
+    best = max((polygon_centre(r) for r in rings), key=lambda c: c[2])
+    return best[1], best[0]  # lat, lng
+
+
+def main():
+    with open(RAW_DIR / "geo" / "nepal-municipalities.geojson", encoding="utf-8") as f:
+        data = json.load(f)
+
+    places = []
+    district_points = {}
+    for feat in data["features"]:
+        props = feat["properties"]
+        level = (props.get("LEVEL") or "").strip()
+        if level not in LOCAL_LEVELS or not feat.get("geometry"):
+            continue
+        lat, lng = feature_centre(feat["geometry"])
+        district = props["DISTRICT"].strip()
+        places.append({"name": props["NAME"].strip(), "alt_names": LOCAL_ALT_NAMES.get(props["NAME"].strip(), ""),
+                       "type": "local_level",
+                       "district": district, "province": DISTRICT_TO_PROVINCE.get(district, ""),
+                       "lat": round(lat, 5), "lng": round(lng, 5)})
+        district_points.setdefault(district, []).append((lat, lng))
+
+    for district, points in district_points.items():
+        lat = sum(p[0] for p in points) / len(points)
+        lng = sum(p[1] for p in points) / len(points)
+        places.append({"name": district, "alt_names": DISTRICT_ALT_NAMES.get(district, ""),
+                       "type": "district", "district": district,
+                       "province": DISTRICT_TO_PROVINCE.get(district, ""),
+                       "lat": round(lat, 5), "lng": round(lng, 5)})
+
+    DB_DIR.mkdir(exist_ok=True)
+    with open(DB_DIR / "places.csv", "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=list(places[0].keys()))
+        writer.writeheader()
+        writer.writerows(places)
+
+    with open(DB_DIR / "seed_places.sql", "w", encoding="utf-8") as f:
+        f.write("-- Generated by ai/src/build_places.py from the OKF Nepal local boundaries\n")
+        f.write("INSERT INTO places (name, alt_names, type, district, province, lat, lng) VALUES\n")
+        rows = []
+        for p in places:
+            name = p["name"].replace("'", "''")
+            rows.append(f"('{name}', '{p['alt_names']}', '{p['type']}', '{p['district']}', "
+                        f"'{p['province']}', {p['lat']}, {p['lng']})")
+        f.write(",\n".join(rows) + ";\n")
+
+    local = sum(1 for p in places if p["type"] == "local_level")
+    print(f"{local} local levels and {len(district_points)} districts written to {DB_DIR}")
+    missing = [d for d in district_points if d not in DISTRICT_TO_PROVINCE]
+    if missing:
+        print("Districts without a province:", missing)
+
+
+if __name__ == "__main__":
+    main()

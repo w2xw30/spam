@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>1. How ML works · Sahayog AI guide</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="layout">
+<nav id="side"></nav>
+<main>
+
+<h1>1. How machine learning works</h1>
+<p class="lead">The ideas behind everything else in this guide, with a tiny model you build by hand in NumPy. Read this page slowly; every later page builds on it.</p>
+<div class="meta"><span>Time: 2–3 hours</span><span>Notebook: 01_basics.ipynb</span></div>
+
+<h2>Rules vs. learning</h2>
+<p>Normal programming: <b>you</b> write the rules.</p>
+<pre><span class="label">normal programming</span><code>if "trapped" in message or "need help" in message:
+    category = "request"</code></pre>
+<p>This breaks quickly. People write "stuck under the rubble", "pls send someone", "my mum can't get out". You can never list every way of saying it.</p>
+<p>Machine learning flips it: you give the computer <b>thousands of examples with the right answer</b>, and it works out the rules (as numbers) by itself.</p>
+<div class="flow"><span>Examples + answers</span><i>→</i><span><b>training</b></span><i>→</i><span>a model (a set of learned numbers)</span><i>→</i><span>new message</span><i>→</i><span>predicted answer</span></div>
+
+<h2>The vocabulary you need</h2>
+<table>
+<tr><th>Word</th><th>Meaning</th><th>In Sahayog</th></tr>
+<tr><td><b>Example / row / sample</b></td><td>One item of data</td><td>One tweet</td></tr>
+<tr><td><b>Label</b> (written <code>y</code>)</td><td>The correct answer a human gave</td><td><code>request</code>, <code>damage</code>, …</td></tr>
+<tr><td><b>Classes</b></td><td>The set of possible labels</td><td>Our 5 categories</td></tr>
+<tr><td><b>Features</b> (written <code>X</code>)</td><td>The numbers that describe an example</td><td>Word scores from TF-IDF (page 4)</td></tr>
+<tr><td><b>Model</b></td><td>A formula with adjustable numbers (<b>weights</b>)</td><td>Logistic Regression</td></tr>
+<tr><td><b>Training / fitting</b></td><td>Adjusting the weights until the model's answers match the labels</td><td><code>model.fit(X, y)</code></td></tr>
+<tr><td><b>Prediction</b></td><td>Using the trained model on a new example</td><td><code>model.predict(X_new)</code></td></tr>
+<tr><td><b>Classification</b></td><td>Predicting a category (not a number)</td><td>What we do</td></tr>
+<tr><td><b>Supervised learning</b></td><td>Learning from examples that have labels</td><td>What we do</td></tr>
+</table>
+
+<h2>Build a tiny model by hand</h2>
+<p>Here is the whole idea of our real model, small enough to see every number. Six messages, three of them requests:</p>
+<pre><span class="label">notebook 01 · cell 1</span><code>import numpy as np
+
+messages = ["need food", "need water need help", "please help need tents",
+            "praying for nepal", "so sad praying", "thoughts and prayers"]
+y = np.array([1, 1, 1, 0, 0, 0])          # 1 = request, 0 = not a request</code></pre>
+
+<h3>Step 1: turn text into numbers (features)</h3>
+<p>Computers can't do maths on words, so we count three chosen words in each message:</p>
+<pre><span class="label">notebook 01 · cell 2</span><code>vocab = ["need", "help", "praying"]
+X = np.array([[m.split().count(w) for w in vocab] for m in messages], dtype=float)
+print(X)</code></pre>
+<pre class="output"><code>[[1. 0. 0.]
+ [2. 1. 0.]
+ [1. 1. 0.]
+ [0. 0. 1.]
+ [0. 0. 1.]
+ [0. 0. 0.]]</code></pre>
+<p>Row 2 is "need water need help": "need" twice, "help" once, "praying" zero times. Each message is now a list of 3 numbers. Page 4 does the same with 50,000 words and a smarter scoring.</p>
+
+<h3>Step 2: a score, then a probability</h3>
+<p>The model gives each word a <b>weight</b> (how much it points towards "request") and adds a <b>bias</b> (a starting point):</p>
+<div class="formula">score = w<sub>need</sub>·x<sub>need</sub> + w<sub>help</sub>·x<sub>help</sub> + w<sub>praying</sub>·x<sub>praying</sub> + b</div>
+<p>The score can be any number. To turn it into a probability between 0 and 1 we use the <b>sigmoid</b> function:</p>
+<div class="formula">probability = 1 / (1 + e<sup>−score</sup>)</div>
+<p>Score 0 gives 0.5 (unsure). Big positive score gives close to 1. Big negative gives close to 0. This is <b>Logistic Regression</b>: a weighted sum, squashed into a probability.</p>
+
+<h3>Step 3: learning = nudging the weights</h3>
+<p>Start with all weights at 0, so every message gets 0.5. Then repeat:</p>
+<ol>
+<li>Predict a probability for every message.</li>
+<li>Measure how wrong you are. This number is the <b>loss</b>; lower is better.</li>
+<li>Work out which direction to nudge each weight to reduce the loss (the <b>gradient</b>).</li>
+<li>Take a small step in that direction (the size of the step is the <b>learning rate</b>).</li>
+</ol>
+<p>This loop is called <b>gradient descent</b>. Picture walking downhill in fog: you can't see the bottom, but you can feel which way is down under your feet.</p>
+<pre><span class="label">notebook 01 · cell 3</span><code>def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+w = np.zeros(3)      # one weight per word, start at 0
+b = 0.0              # bias
+lr = 0.5             # learning rate: how big each correction step is
+
+for step in range(201):
+    p = sigmoid(X @ w + b)                 # predicted probability of "request"
+    loss = -np.mean(y * np.log(p) + (1 - y) * np.log(1 - p))
+    grad_w = X.T @ (p - y) / len(y)        # which way to nudge each weight
+    grad_b = np.mean(p - y)
+    w -= lr * grad_w
+    b -= lr * grad_b
+    if step in (0, 1, 10, 50, 200):
+        print(f"step {step:3d}  loss={loss:.3f}  w={np.round(w, 2)}  b={b:.2f}")</code></pre>
+<pre class="output"><code>step   0  loss=0.693  w=[ 0.17  0.08 -0.08]  b=0.00
+step   1  loss=0.616  w=[ 0.31  0.15 -0.16]  b=-0.01
+step  10  loss=0.332  w=[ 1.07  0.51 -0.71]  b=-0.29
+step  50  loss=0.127  w=[ 2.47  1.02 -1.61]  b=-1.00
+step 200  loss=0.043  w=[ 4.43  1.49 -2.33]  b=-1.98</code></pre>
+<p>Read it line by line:</p>
+<ul>
+<li><code>X @ w</code> is matrix multiplication: for each row it computes <code>x_need·w_need + x_help·w_help + x_praying·w_praying</code>. That is the score for all 6 messages at once.</li>
+<li>The loss line is <b>log loss</b> (also called cross-entropy). It punishes confident wrong answers heavily. Its start value 0.693 = −log(0.5): everything at 50%.</li>
+<li><code>p - y</code> is the error for each message. <code>X.T @ (p - y)</code> adds up, for each word, how much that word contributed to the errors. That is the gradient.</li>
+<li>The loss falls from 0.693 to 0.043. The model learned: <b>"need" is strongly positive (4.43), "praying" is negative (−2.33)</b>. Nobody told it that. It found it from the examples.</li>
+</ul>
+
+<h3>Step 4: predict new messages</h3>
+<pre><span class="label">notebook 01 · cell 4</span><code>new = np.array([[1, 0, 0], [0, 0, 1], [0, 1, 0]])    # "need", "praying", "help"
+print(np.round(sigmoid(new @ w + b), 2))</code></pre>
+<pre class="output"><code>[0.92 0.01 0.38]</code></pre>
+<p>"need" → 92% request. "praying" → 1%. But "help" alone → only 38%. Why? In our six examples, "help" always appeared <i>together with</i> "need", so "need" got most of the credit. <b>A model only knows what its examples show it.</b> More and more varied data fixes this. That is why we train on 144,000 tweets, not 6.</p>
+
+<div class="box why"><span class="t">This is exactly our real model</span>scikit-learn's <code>LogisticRegression</code> does the same thing with 50,000 word features, 5 classes instead of 2, and a smarter optimiser than our simple loop. With 5 classes there is one set of weights <i>per class</i>, and the sigmoid is replaced by <b>softmax</b>, which turns 5 scores into 5 probabilities that add up to 1:
+<div class="formula">P(class k) = e<sup>score<sub>k</sub></sup> / (e<sup>score<sub>1</sub></sup> + … + e<sup>score<sub>5</sub></sup>)</div>
+You will write this formula yourself in PHP on page 9.</div>
+
+<h3>Softmax with real numbers</h3>
+<p>Say the model gives these scores to three classes: request 2.0, damage 1.0, not_actionable 0.1. Softmax raises <i>e</i> (≈ 2.718) to each score, then divides by the total:</p>
+<table style="max-width:560px">
+<tr><th>Class</th><th class="n">score</th><th class="n">e<sup>score</sup></th><th class="n">÷ total (11.213)</th></tr>
+<tr><td>request</td><td class="n">2.0</td><td class="n">7.389</td><td class="n"><b>0.659</b></td></tr>
+<tr><td>damage</td><td class="n">1.0</td><td class="n">2.718</td><td class="n"><b>0.242</b></td></tr>
+<tr><td>not_actionable</td><td class="n">0.1</td><td class="n">1.105</td><td class="n"><b>0.099</b></td></tr>
+</table>
+<p>The probabilities add up to 1, the biggest score gets the biggest probability, and the gaps grow: a score just 1 point higher means about 2.7× more likely. Check it in NumPy:</p>
+<pre><span class="label">notebook 01 · cell 5</span><code>scores = np.array([2.0, 1.0, 0.1])
+e = np.exp(scores)
+print(np.round(e, 3), round(e.sum(), 3))
+print(np.round(e / e.sum(), 3))</code></pre>
+<pre class="output"><code>[7.389 2.718 1.105] 11.213
+[0.659 0.242 0.099]</code></pre>
+
+<h2>Training data vs. test data</h2>
+<p>If you test a model on the same examples it learned from, it can score perfectly just by <b>memorising</b> them, like a student who memorised last year's exam answers. To know if it really learned, you test on examples it has <b>never seen</b>.</p>
+<table>
+<tr><th>Set</th><th>Used for</th><th>In Sahayog</th></tr>
+<tr><td><b>Training set</b></td><td>The model learns from these</td><td>144,535 tweets from 58 event groups (more than 70 disasters) around the world</td></tr>
+<tr><td><b>Validation</b> (cross-validation)</td><td>Choosing settings and comparing models, without touching the test set</td><td>Slices of the training set, one disaster group held out at a time (page 7)</td></tr>
+<tr><td><b>Test set</b></td><td>The final exam, used once at the end</td><td>11,013 tweets from the 2015 Nepal earthquake</td></tr>
+</table>
+
+<h3>Overfitting</h3>
+<p><b>Overfitting</b> = the model learns the training examples too specifically (including their noise and quirks) and does worse on new data. Sign: great training score, much worse test score. You will see a mild version of this: the model learns names like "harvey" and "irma" (hurricane names) as clues, which don't help on Nepal.</p>
+
+<h3>Data leakage</h3>
+<p><b>Leakage</b> = information from the test set sneaks into training. Then the test score is fake. Example: the same tweet retweeted 50 times, with some copies in training and some in the test set. The model "recognises" it instead of understanding it. Page 2 removes duplicates and checks for this.</p>
+<div class="box warn"><span class="t">Examiners will ask about leakage</span>Your answer: "We split by disaster, not randomly. No Nepal tweet is used in training. We removed retweets and near-duplicates before splitting and checked that no training text appears in the test set."</div>
+
+<h3>Class imbalance</h3>
+<p>Our data is lopsided: 55% of training tweets are <code>not_actionable</code>, only 6.5% are <code>request</code>. A lazy model that always says "not actionable" would be right most of the time and still be useless. So we will (1) use a score that treats every class equally (macro-F1, page 6) and (2) tell the model to pay more attention to rare classes (<code>class_weight="balanced"</code>, page 5).</p>
+
+<h2>The workflow you will follow</h2>
+<ol class="steps">
+<li><b>Define the problem</b>: input = message text, output = one of 5 categories.</li>
+<li><b>Get and prepare data</b>: load, filter, merge labels, remove duplicates, split (page 2).</li>
+<li><b>Explore</b>: count, read, chart (page 3).</li>
+<li><b>Make features</b>: clean text, TF-IDF (page 4).</li>
+<li><b>Train a baseline and a model</b> (page 5).</li>
+<li><b>Evaluate honestly</b> on the test set (page 6).</li>
+<li><b>Improve</b>: compare models, tune settings with cross-validation (page 7).</li>
+<li><b>Interpret</b>: what did it learn, where does it fail (page 8).</li>
+<li><b>Deploy and integrate</b> (pages 9–11).</li>
+</ol>
+
+<h2>Check your understanding</h2>
+<div class="quiz">
+<details><summary>What is the difference between a feature and a label?</summary>Features are the inputs the model sees (numbers describing the tweet's words). The label is the correct answer a human gave (the category). The model learns to map features → label.</details>
+<details><summary>In plain words, what does "training" a Logistic Regression do?</summary>It starts with all weights at zero and repeatedly nudges them so that the predicted probabilities get closer to the true labels, measured by the log loss. When the loss stops going down much, training stops. The final weights are the model.</details>
+<details><summary>Why did "help" get only 38% in the toy model?</summary>In the 6 examples, "help" never appeared without "need", so the model gave most of the credit to "need". The model can only learn patterns that exist in its training data. More varied data fixes it.</details>
+<details><summary>Why is our test set "the Nepal earthquake" rather than a random 20% of tweets?</summary>A random split would put tweets from the same disaster in both sets. The model could learn that disaster's specific words (place names, hashtags) and look better than it really is. Holding out a whole disaster tests what Sahayog needs: working on a <i>new</i> disaster.</details>
+<details><summary>What is overfitting? How would you notice it?</summary>Learning the training examples too specifically, including noise. You notice a big gap between the training/validation score and the test score.</details>
+</div>
+
+<h2>Checklist</h2>
+<ul class="checklist">
+<li><label><input type="checkbox"> I ran the toy model and got the same weights</label></li>
+<li><label><input type="checkbox"> I can explain score → sigmoid → probability in my own words</label></li>
+<li><label><input type="checkbox"> I can explain gradient descent with the "walking downhill in fog" picture</label></li>
+<li><label><input type="checkbox"> I can explain train / validation / test, overfitting, leakage and class imbalance</label></li>
+</ul>
+
+<div class="pager"></div>
+</main>
+</div>
+<script src="assets/guide.js"></script>
+</body>
+</html>

@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>11. Trust score and retraining · Sahayog AI guide</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="layout">
+<nav id="side"></nav>
+<main>
+
+<h1>11. Trust score and learning from coordinators</h1>
+<p class="lead">Flag likely fake or scam reports with an explainable score, and close the loop: every correction a coordinator makes becomes training data for a better model.</p>
+<div class="meta"><span>Time: about 1 week</span><span>Files: TrustScorer.php, retrain.py</span><span>Deadline: 2 Feb</span><span>Rubric: continuously updated data, complex AI workflow, multiple techniques</span></div>
+
+<h2>Part 1: The trust score</h2>
+<p>During disasters, fake requests appear: scams asking for donations to a personal eSewa or Khalti account, prank reports, copy-pasted old posts. Sahayog gives each report a <b>trust score from 0 to 100</b> built from signals, each with a reason.</p>
+<div class="box bad"><span class="t">The one rule that must never break</span>A low trust score only <b>flags a report for verification</b>. Nothing is ever deleted or hidden automatically. Missing one real emergency costs far more than checking ten fakes. Say this sentence in your viva.</div>
+
+<h3>Signals</h3>
+<table>
+<tr><th>Group</th><th>Signal</th><th class="n">Points</th><th>Where the data comes from</th></tr>
+<tr><td rowspan="4">Account</td><td>Phone or email verified</td><td class="n">+10</td><td><code>users.verified_at</code></td></tr>
+<tr><td>Account older than 30 days</td><td class="n">+5</td><td><code>users.created_at</code></td></tr>
+<tr><td>Earlier reports verified</td><td class="n">+5 each, max +15</td><td>past incidents</td></tr>
+<tr><td>Earlier reports marked fake</td><td class="n">−20 each</td><td><code>label_feedback</code></td></tr>
+<tr><td rowspan="2">Content</td><td>Asks for money / account number</td><td class="n">−30</td><td>regex on the message</td></tr>
+<tr><td>Model is confident it's not actionable</td><td class="n">−10</td><td>classifier (page 9)</td></tr>
+<tr><td rowspan="2">Location</td><td>Inside an active disaster zone</td><td class="n">+10</td><td><code>disaster_zones</code> (admin-defined)</td></tr>
+<tr><td>Outside all active zones</td><td class="n">−15</td><td>same</td></tr>
+<tr><td>Crowd</td><td>Similar reports from other people</td><td class="n">+5 each, max +20</td><td>duplicate detection (page 10)</td></tr>
+<tr><td>Behaviour</td><td>More than 5 reports in one hour</td><td class="n">−15</td><td><code>messages</code> table</td></tr>
+</table>
+<p>The starting score is 50 (unknown) and the result is clamped to 0–100. These weights are <b>hand-chosen</b>, so call them that. Part 2 shows how to learn them from data once coordinators have labelled enough reports.</p>
+
+<pre><span class="label">file php/TrustScorer.php</span><code>&lt;?php
+declare(strict_types=1);
+
+/**
+ * Explainable trust score, 0-100. Starts at 50; each signal adds or removes points
+ * and records a reason. Low trust only FLAGS for review. Nothing is auto-deleted.
+ */
+final class TrustScorer
+{
+    private const SCAM_PATTERNS = [
+        '~\b(esewa|khalti|ime ?pay|bank account|account (no|number)|send money|transfer money)\b~',
+        '~\b\d{10,16}\b~',                       // long account-like numbers
+    ];
+
+    /**
+     * @param array $m keys: clean, ml_label, ml_confidence, phone_verified (bool),
+     *   account_age_days (int), past_verified (int), past_fake (int),
+     *   in_active_zone (bool|null), similar_reports (int), reports_last_hour (int)
+     * @return array{score:int, signals:array&lt;int,array{0:string,1:int}&gt;}
+     */
+    public function score(array $m): array
+    {
+        $s = 50;
+        $signals = [];
+        $add = function (string $reason, int $points) use (&amp;$s, &amp;$signals) {
+            $s += $points;
+            $signals[] = [$reason, $points];
+        };
+
+        // account
+        if ($m['phone_verified']) $add('phone/email verified', +10);
+        if ($m['account_age_days'] &gt;= 30) $add('account older than 30 days', +5);
+        if ($m['past_verified'] &gt; 0) $add("{$m['past_verified']} earlier reports verified", min(15, 5 * $m['past_verified']));
+        if ($m['past_fake'] &gt; 0) $add("{$m['past_fake']} earlier reports marked fake", -20 * $m['past_fake']);
+
+        // content
+        foreach (self::SCAM_PATTERNS as $p) {
+            if (preg_match($p, $m['clean'])) { $add('asks for money / account number', -30); break; }
+        }
+        if ($m['ml_label'] === 'not_actionable' &amp;&amp; $m['ml_confidence'] &gt; 0.8) $add('model: not an actionable message', -10);
+
+        // location
+        if ($m['in_active_zone'] === true) $add('inside an active disaster zone', +10);
+        if ($m['in_active_zone'] === false) $add('outside all active disaster zones', -15);
+
+        // crowd + behaviour
+        if ($m['similar_reports'] &gt; 0) $add("{$m['similar_reports']} similar reports from others", min(20, 5 * $m['similar_reports']));
+        if ($m['reports_last_hour'] &gt; 5) $add("{$m['reports_last_hour']} reports from this account in 1 hour", -15);
+
+        return ['score' =&gt; max(0, min(100, $s)), 'signals' =&gt; $signals];
+    }
+}
+</code></pre>
+<ul>
+<li><code>$add</code> is a small function (a <b>closure</b>) that changes the score <i>and</i> records the reason, so a reason can never be forgotten.</li>
+<li><code>use (&amp;$s, &amp;$signals)</code>: the <code>&amp;</code> lets the closure change those variables, not copies of them.</li>
+<li><code>in_active_zone</code> can be <code>true</code>, <code>false</code> or <code>null</code> (location unknown). Unknown gives no points either way: we don't punish people for not sharing their location.</li>
+</ul>
+<pre><span class="label">file php/trust_test.php</span><code>&lt;?php
+// Run from the ai folder:  php php/trust_test.php
+declare(strict_types=1);
+require __DIR__ . '/TrustScorer.php';
+
+$scorer = new TrustScorer();
+$base = [   // a neutral new report; each case below changes a few fields
+    'clean' =&gt; '', 'ml_label' =&gt; 'request', 'ml_confidence' =&gt; 0.7,
+    'phone_verified' =&gt; false, 'account_age_days' =&gt; 0, 'past_verified' =&gt; 0, 'past_fake' =&gt; 0,
+    'in_active_zone' =&gt; null, 'similar_reports' =&gt; 0, 'reports_last_hour' =&gt; 1,
+];
+$cases = [
+    'scam asking for eSewa money' =&gt; ['clean' =&gt; 'please send money to esewa 9841234567 for victims', 'reports_last_hour' =&gt; 8],
+    'new account, plain request' =&gt; ['clean' =&gt; 'we need tents in gorkha'],
+    'trusted volunteer in zone' =&gt; ['clean' =&gt; '2 people trapped in barhabise', 'phone_verified' =&gt; true,
+        'account_age_days' =&gt; 200, 'past_verified' =&gt; 2, 'in_active_zone' =&gt; true, 'similar_reports' =&gt; 3],
+    'outside any disaster zone' =&gt; ['clean' =&gt; 'need food', 'phone_verified' =&gt; true, 'in_active_zone' =&gt; false],
+];
+foreach ($cases as $name =&gt; $changes) {
+    $r = $scorer-&gt;score(array_merge($base, $changes));
+    printf("%-28s trust %3d  %s\n", $name, $r['score'],
+        implode('; ', array_map(fn($s) =&gt; sprintf('%s (%+d)', $s[0], $s[1]), $r['signals'])) ?: 'no signals');
+}
+</code></pre>
+<pre class="output"><code>scam asking for eSewa money  trust   5  asks for money / account number (-30); 8 reports from this account in 1 hour (-15)
+new account, plain request   trust  50  no signals
+trusted volunteer in zone    trust 100  phone/email verified (+10); account older than 30 days (+5); 2 earlier reports verified (+10); inside an active disaster zone (+10); 3 similar reports from others (+15)
+outside any disaster zone    trust  45  phone/email verified (+10); outside all active disaster zones (-15)</code></pre>
+<p>The Java Relief Desk shows exactly this breakdown in its "trust score panel" (the brief's <code>TrustSignal</code> interface and <code>TrustScorer</code> class in Java do the same thing, which nicely demonstrates the Open/Closed principle). The PHP and Java teams must agree on the same signals and points; this table is the contract.</p>
+
+<h2>Part 2: Learn the trust weights (later)</h2>
+<p>After some weeks of use (or a realistic simulation with your team), coordinators will have marked reports as <b>verified</b> or <b>fake</b>. With at least ~200 labelled reports you can let Logistic Regression learn the weights instead of guessing them. It's the same algorithm as page 1, with signals as features instead of words.</p>
+<p>To practise before real labels exist, generate <b>made-up</b> data where we decide the truth. Never present this as real results; it is only to learn the code.</p>
+<pre><span class="label">notebook 11 · cell 1</span><code>import numpy as np
+import pandas as pd
+from pathlib import Path
+
+# PRACTICE DATA ONLY: we invent 300 reports and decide how "fake" depends on the signals
+rng = np.random.default_rng(0)
+n = 300
+df = pd.DataFrame({
+    "phone_verified": rng.integers(0, 2, n), "account_age_30d": rng.integers(0, 2, n),
+    "past_verified": rng.integers(0, 4, n), "past_fake": rng.integers(0, 2, n),
+    "money_pattern": rng.integers(0, 2, n), "in_active_zone": rng.integers(0, 2, n),
+    "similar_reports": rng.integers(0, 5, n), "burst_reports": rng.integers(0, 2, n),
+})
+hidden_truth = (-1 + 2.5 * df.money_pattern + 1.5 * df.past_fake - 1.2 * df.phone_verified
+                - 0.4 * df.similar_reports - 1 * df.in_active_zone + 1 * df.burst_reports)
+df["verdict"] = np.where(rng.random(n) &lt; 1 / (1 + np.exp(-hidden_truth)), "fake", "verified")
+Path("../data/feedback").mkdir(parents=True, exist_ok=True)
+df.to_csv("../data/feedback/trust_practice.csv", index=False)
+print(df["verdict"].value_counts().to_dict())</code></pre>
+<pre class="output"><code>{'verified': 158, 'fake': 142}</code></pre>
+<pre><span class="label">notebook 11 · cell 2</span><code>from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import StratifiedKFold, cross_val_score
+
+df = pd.read_csv("../data/feedback/trust_practice.csv")   # later: the real export
+X = df.drop(columns=["verdict"])
+y = (df["verdict"] == "fake").astype(int)                 # 1 = fake
+
+model = LogisticRegression(class_weight="balanced", max_iter=1000)
+cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=0)
+print("recall for fakes:", round(cross_val_score(model, X, y, cv=cv, scoring="recall").mean(), 2))
+print("precision       :", round(cross_val_score(model, X, y, cv=cv, scoring="precision").mean(), 2))
+
+model.fit(X, y)
+for name, w in sorted(zip(X.columns, model.coef_[0]), key=lambda x: x[1]):
+    print(f"  {name:18s} {w:+.2f}")</code></pre>
+<pre class="output"><code>recall for fakes: 0.79
+precision       : 0.75
+  in_active_zone     -1.03
+  phone_verified     -0.55
+  similar_reports    -0.41
+  account_age_30d    -0.06
+  past_verified      +0.05
+  burst_reports      +0.98
+  past_fake          +1.40
+  money_pattern      +2.05</code></pre>
+<p>The model recovered the pattern we hid in the practice data: money requests, past fakes and bursts push towards fake; being in the zone, verified and corroborated push away. With real labels you would turn these learned weights into the points in <code>TrustScorer.php</code> (or call the model's formula directly) and report which signals mattered. <b>StratifiedKFold</b> keeps the fake/verified ratio the same in every fold; <code>shuffle=True</code> mixes rows first.</p>
+
+<h2>Part 3: Retraining from coordinator corrections</h2>
+<p>Every time a coordinator changes a category ("this isn't damage, it's a request"), Sahayog stores it in the <code>label_feedback</code> table. These corrections are the most valuable data you will ever have: <b>real Sahayog messages, labelled by real responders</b>. Remember from page 8 that tweets and Sahayog messages are written differently; this loop fixes that over time.</p>
+<div class="flow"><span>Model predicts</span><i>→</i><span>Coordinator corrects</span><i>→</i><span><code>label_feedback</code> table</span><i>→</i><span>Export CSV</span><i>→</i><span><code>retrain.py</code></span><i>→</i><span>Better than the old model? → new JSON + parity test</span><i>→</i><span>Model predicts</span></div>
+
+<h3>Export the corrections from MySQL</h3>
+<pre><span class="label">SQL · run in phpMyAdmin, export the result as CSV to ai/data/feedback/label_feedback.csv</span><code>SELECT m.raw_text AS text, lf.new_category AS new_label
+FROM label_feedback lf
+JOIN messages m ON m.id = lf.message_id
+WHERE lf.new_category IS NOT NULL;</code></pre>
+
+<h3>The retraining script</h3>
+<p>This is a normal Python script, not a notebook, because it should run the same way every time (by you, or later on a schedule). Save it as <code>ai/retrain.py</code>:</p>
+<pre><span class="label">file retrain.py</span><code>"""Retrain the category model with coordinator corrections.
+
+Run from the ai folder:   python retrain.py
+Input : data/feedback/label_feedback.csv   (columns: text,new_label), exported from MySQL
+Output: a new models/category_model.joblib + sahayog_model.json + parity_cases.json, only if it is not worse
+"""
+import json
+import sys
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import joblib
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import f1_score
+from sklearn.pipeline import Pipeline
+
+sys.path.append("src")
+from sahayog_text import clean_text
+
+FEEDBACK_WEIGHT = 3.0          # one coordinator correction counts like 3 tweets
+MODELS = Path("models")
+
+train = pd.read_csv("data/processed/train.csv")
+test = pd.read_csv("data/processed/test_nepal.csv")
+fb = pd.read_csv("data/feedback/label_feedback.csv")
+fb = fb[fb["new_label"].isin(train["label"].unique())].drop_duplicates("text")
+print("usable feedback rows:", len(fb))
+if len(fb) &lt; 50:
+    sys.exit("Not enough feedback yet (need at least 50). Nothing changed.")
+
+# keep 20% of the feedback aside: it tells us how well each model does on REAL Sahayog messages
+fb_test = fb.sample(frac=0.2, random_state=0)
+fb_train = fb.drop(fb_test.index)
+
+X = pd.concat([train["text"], fb_train["text"]]).map(clean_text)
+y = pd.concat([train["label"], fb_train["new_label"]])
+weights = np.concatenate([np.ones(len(train)), np.full(len(fb_train), FEEDBACK_WEIGHT)])
+
+new = Pipeline([
+    ("tfidf", TfidfVectorizer(ngram_range=(1, 2), min_df=2, max_features=50000, sublinear_tf=True)),
+    ("clf", LogisticRegression(max_iter=3000, class_weight="balanced")),
+])
+new.fit(X, y, clf__sample_weight=weights)
+old = joblib.load(MODELS / "category_model.joblib")
+
+def scores(model):
+    nepal = f1_score(test["label"], model.predict(test["text"].map(clean_text)), average="macro")
+    real = f1_score(fb_test["new_label"], model.predict(fb_test["text"].map(clean_text)), average="macro")
+    return nepal, real
+
+old_nepal, old_real = scores(old)
+new_nepal, new_real = scores(new)
+print(f"old model: Nepal macro-F1 {old_nepal:.3f} | Sahayog-message macro-F1 {old_real:.3f}")
+print(f"new model: Nepal macro-F1 {new_nepal:.3f} | Sahayog-message macro-F1 {new_real:.3f}")
+
+# accept only if better on real messages and not clearly worse on Nepal
+if not (new_real &gt;= old_real and new_nepal &gt;= old_nepal - 0.01):
+    sys.exit("REJECTED: keeping the old model.")
+
+version = "v" + datetime.now().strftime("%Y%m%d-%H%M")
+joblib.dump(old, MODELS / f"category_model_before_{version}.joblib")     # backup, so you can roll back
+joblib.dump(new, MODELS / "category_model.joblib")
+
+vec, clf = new.named_steps["tfidf"], new.named_steps["clf"]
+export = {
+    "model_version": version,
+    "classes": [str(c) for c in clf.classes_],
+    "intercept": [round(float(b), 6) for b in clf.intercept_],
+    "ngram_max": vec.ngram_range[1],
+    "sublinear_tf": bool(vec.sublinear_tf),
+    "terms": {t: [round(float(vec.idf_[j]), 6)] + [round(float(w), 6) for w in clf.coef_[:, j]]
+              for t, j in vec.vocabulary_.items()},
+}
+with open(MODELS / "sahayog_model.json", "w", encoding="utf-8") as f:
+    json.dump(export, f, separators=(",", ":"))
+
+cases = []
+for t in test.sample(500, random_state=2)["text"].tolist() + fb_test["text"].tolist():
+    c = clean_text(t)
+    p = new.predict_proba([c])[0]
+    cases.append({"text": t, "clean": c, "label": str(new.classes_[p.argmax()]),
+                  "proba": {str(k): float(v) for k, v in zip(new.classes_, p)}})
+with open(MODELS / "parity_cases.json", "w", encoding="utf-8") as f:
+    json.dump(cases, f, ensure_ascii=False)
+
+print(f"ACCEPTED: model {version} saved. Now run:  php php/parity_test.php")
+</code></pre>
+<h3>The important design choices</h3>
+<ul>
+<li><b>Sample weights:</b> one coordinator correction counts like 3 tweets (<code>sample_weight</code>), because it is exactly the kind of message Sahayog sees. 3 is a starting guess; mention it as a setting you could tune.</li>
+<li><b>Hold out 20% of the feedback</b> to measure the model on real Sahayog messages. Without this you couldn't tell whether retraining helped.</li>
+<li><b>Accept only if it's not worse</b>: better on real messages <i>and</i> no more than 0.01 worse on Nepal. A bad batch of corrections can never silently damage the live model.</li>
+<li><b>Backup + version</b>: the old model is saved with a timestamp, and the new JSON carries a new <code>model_version</code>, so every stored prediction stays traceable.</li>
+<li><b>Parity cases are regenerated</b>, and you must run the PHP parity test before deploying.</li>
+</ul>
+<pre><span class="label">PowerShell · from the ai folder</span><code>python retrain.py
+php php/parity_test.php</code></pre>
+<p>Output from a practice run with 150 made-up corrections (templated messages like "<i>house collapsed in Melamchi, 5 jana thichiyeko, bachau</i>"):</p>
+<pre class="output"><code>usable feedback rows: 98
+old model: Nepal macro-F1 0.453 | Sahayog-message macro-F1 0.505
+new model: Nepal macro-F1 0.454 | Sahayog-message macro-F1 1.000
+ACCEPTED: model v20261130-1129 saved. Now run:  php php/parity_test.php
+model v20261130-1129 loaded in 50 ms, using 22 MB
+520 cases | cleaning mismatches: 0 | label mismatches: 0 | max probability difference: 0.00005 | 0.03 ms per message
+PASS</code></pre>
+<div class="box warn"><span class="t">Read this output critically</span>Only 98 of 150 rows were usable: the made-up messages repeated, and <code>drop_duplicates</code> removed copies. The "1.000" on Sahayog messages is <b>not</b> a real result: the practice messages came from 6 templates, so the held-out ones look almost the same as the training ones. With real coordinator corrections the improvement will be smaller and honest. This is a good example of why you must always ask "is this score too good to be true?".</div>
+
+<h2>Check your understanding</h2>
+<div class="quiz">
+<details><summary>Why does a low trust score never delete a report?</summary>The cost of errors is asymmetric: hiding a real emergency could cost a life; checking a fake costs a few minutes. So the score only orders and flags reports for human verification. High recall on real requests is the priority.</details>
+<details><summary>How could you learn the trust weights instead of choosing them?</summary>Collect reports that coordinators marked verified or fake, turn each report's signals into features, and train Logistic Regression to predict fake. The learned coefficients show how much each signal matters and can replace the hand-chosen points.</details>
+<details><summary>Why are coordinator corrections weighted more than tweets in retraining?</summary>They are real Sahayog messages labelled by responders, which is the exact kind of data the model sees in use. Tweets are a different style. Giving corrections more weight shifts the model towards real usage without needing thousands of them.</details>
+<details><summary>What stops a bad retraining from going live?</summary>The script compares old and new models on held-out real feedback and on the Nepal test set, and only accepts the new model if it's better on real messages and not worse on Nepal. Then the PHP parity test must pass before deployment, and the old model is backed up for rollback.</details>
+<details><summary>Why is the 1.000 score in the practice run not meaningful?</summary>The practice feedback came from a handful of templates, so the held-out messages were near-copies of training messages. That's leakage in practice data, so it says nothing about real performance.</details>
+</div>
+
+<h2>Checklist</h2>
+<ul class="checklist">
+<li><label><input type="checkbox"> TrustScorer agreed with the PHP and Java teams (same signals, same points)</label></li>
+<li><label><input type="checkbox"> <code>trust_test.php</code> output looks sensible to me</label></li>
+<li><label><input type="checkbox"> I ran the practice trust-weight learning and understand the output</label></li>
+<li><label><input type="checkbox"> <code>retrain.py</code> runs end to end with practice feedback; parity test passes afterwards</label></li>
+<li><label><input type="checkbox"> Demo plan: correct 3 messages live, retrain, show the new model_version</label></li>
+</ul>
+
+<div class="pager"></div>
+</main>
+</div>
+<script src="assets/guide.js"></script>
+</body>
+</html>

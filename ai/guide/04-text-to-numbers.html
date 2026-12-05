@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>4. Text into numbers (TF-IDF) · Sahayog AI guide</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="layout">
+<nav id="side"></nav>
+<main>
+
+<h1>4. Turn text into numbers</h1>
+<p class="lead">Clean each message, then turn it into a row of numbers with TF-IDF. You will calculate TF-IDF by hand first, then let scikit-learn do it for 144,535 tweets.</p>
+<div class="meta"><span>Time: 1–2 days</span><span>Notebook: 04_features.ipynb</span><span>Deadline: 28 Dec</span><span>Rubric: feature engineering / preprocessing</span></div>
+
+<h2>Part 1: Clean the text</h2>
+<p>Before counting words we remove things that carry no meaning for our task, so the model doesn't waste effort on them:</p>
+<table>
+<tr><th>Remove / change</th><th>Why</th><th>Example</th></tr>
+<tr><td>Uppercase → lowercase</td><td>"Help" and "help" should be the same word</td><td>HELP → help</td></tr>
+<tr><td>Links</td><td>Random letters like t.co/Ab3x mean nothing</td><td>http://t.co/abc → (gone)</td></tr>
+<tr><td>@mentions</td><td>Usernames are not about the need</td><td>@bbcnews → (gone)</td></tr>
+<tr><td>"rt"</td><td>Twitter's retweet marker</td><td>RT → (gone)</td></tr>
+<tr><td>Everything except a–z and 0–9</td><td>Punctuation, emoji, garbled characters</td><td>"help!!! 🙏" → "help"</td></tr>
+<tr><td>3+ repeated letters → 2</td><td>"helpppp" and "helppp" become the same word</td><td>helpppp → helpp</td></tr>
+</table>
+<p>This function is used in <b>three places</b>: training (Python), the website (PHP) and the retraining script. So it lives in its own file, not in a notebook. Create <code>ai/src/sahayog_text.py</code>:</p>
+<pre><span class="label">file src/sahayog_text.py</span><code>"""Shared text cleaning for Sahayog. PHP must do exactly the same steps."""
+import re
+
+
+def clean_text(text):
+    """Lowercase, strip links/mentions/RT, keep only a-z 0-9, squash repeats."""
+    t = text.lower()
+    t = re.sub(r"https?://\S+|www\.\S+", " ", t, flags=re.ASCII)  # links
+    t = re.sub(r"@[a-z0-9_]+", " ", t)                           # @mentions
+    t = re.sub(r"\brt\b", " ", t, flags=re.ASCII)                 # retweet marker
+    t = re.sub(r"[^a-z0-9]+", " ", t)                            # everything else -> space
+    t = re.sub(r"([a-z])\1{2,}", r"\1\1", t)                     # helppp -> helpp
+    return t.strip()
+</code></pre>
+<ul>
+<li><code>https?://\S+</code>: "http", an optional "s", "://", then everything up to the next space.</li>
+<li><code>\brt\b</code>: "rt" only as a whole word, so "start" and "hurt" are untouched.</li>
+<li><code>[^a-z0-9]+</code>: one or more characters that are <i>not</i> a–z or 0–9, replaced by one space. This removes punctuation, emoji, and the garbled characters we saw in EDA.</li>
+<li><code>([a-z])\1{2,}</code>: a letter (captured), then the same letter 2 or more extra times. Replace with the letter twice.</li>
+<li><code>flags=re.ASCII</code>: makes <code>\S</code> and <code>\b</code> treat only plain English characters as letters and spaces. PHP behaves this way, so this keeps Python and PHP identical (page 9 proves it).</li>
+</ul>
+
+<p>Now test it in a notebook. Because the file is in <code>src</code>, tell Python where to look first:</p>
+<pre><span class="label">notebook 04 · cell 1</span><code>import sys
+sys.path.append("../src")           # so Python can find sahayog_text.py
+from sahayog_text import clean_text
+
+import numpy as np
+import pandas as pd
+
+examples = [
+    "RT @perreaux: Cracked wine casks, damaged historical  buildings… http://t.co/x1",
+    "HELPPPP!!! 3 jana trapped @ward5 http://x.co/abc RT",
+    "We need food & water for 50 families 🙏🙏",
+    "Start the rescue — people hurt",
+]
+for e in examples:
+    print(repr(clean_text(e)))</code></pre>
+<pre class="output"><code>'cracked wine casks damaged historical buildings'
+'helpp 3 jana trapped'
+'we need food water for 50 families'
+'start the rescue people hurt'</code></pre>
+<div class="box idea"><span class="t">Test edge cases</span>Good programmers try to break their own code. What does <code>clean_text("")</code> return? <code>clean_text("!!!")</code>? <code>clean_text("Hurt")</code> (does "rt" inside "hurt" survive)? Try them.</div>
+
+<h2>Part 2: Bag of words</h2>
+<p>The simplest way to turn text into numbers: make a list of every word in all messages (the <b>vocabulary</b>), then for each message count each word. Word order is lost, like tipping the words into a bag. That is why it is called a "bag of words".</p>
+<pre><span class="label">notebook 04 · cell 2</span><code>from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
+
+demo = ["need food and water", "need rescue trapped", "praying for nepal"]
+cv = CountVectorizer()
+counts = cv.fit_transform(demo)
+print(cv.get_feature_names_out())
+print(counts.toarray())</code></pre>
+<pre class="output"><code>['and' 'food' 'for' 'need' 'nepal' 'praying' 'rescue' 'trapped' 'water']
+[[1 1 0 1 0 0 0 0 1]
+ [0 0 0 1 0 0 1 1 0]
+ [0 0 1 0 1 1 0 0 0]]</code></pre>
+<p>Each row is a message, each column is a word. Message 1 has "and", "food", "need", "water". The problem: every word counts the same. "and" is as important as "food". We need a way to say <i>"this word is special to this message"</i>.</p>
+
+<h2>Part 3: TF-IDF by hand</h2>
+<p><b>TF-IDF</b> = Term Frequency × Inverse Document Frequency. It scores a word <b>high</b> if it appears in this message but in <b>few</b> messages overall.</p>
+<ul>
+<li><b>TF</b> (term frequency): how many times the word is in <i>this</i> message.</li>
+<li><b>IDF</b> (inverse document frequency): how rare the word is across <i>all</i> messages. scikit-learn's formula, where <i>n</i> = number of messages and <i>df</i> = number of messages containing the word:</li>
+</ul>
+<div class="formula">idf(word) = ln( (1 + n) / (1 + df) ) + 1</div>
+<p>In our 3 demo messages, n = 3. "need" is in 2 messages, every other word is in 1:</p>
+<ul>
+<li>idf("need") = ln(4/3) + 1 = 0.288 + 1 = <b>1.288</b></li>
+<li>idf("food") = ln(4/2) + 1 = 0.693 + 1 = <b>1.693</b> (rarer → higher)</li>
+</ul>
+<p>Then each row is <b>normalised</b> to length 1 (L2 normalisation): divide every value by √(sum of squares). This stops long messages getting bigger scores just for being long.</p>
+<p>Message 1, "need food and water": tf × idf = [and 1.693, food 1.693, need 1.288, water 1.693]. Length = √(3 × 1.693² + 1.288²) = √10.26 = 3.203. Divided: <b>and 0.53, food 0.53, need 0.40, water 0.53</b>. "need" scores lower because it is less special.</p>
+<p>Check your hand calculation in NumPy, then compare with scikit-learn:</p>
+<pre><span class="label">notebook 04 · cell 3</span><code>n = len(demo)
+df = (counts.toarray() > 0).sum(axis=0)             # in how many messages each word appears
+idf = np.log((1 + n) / (1 + df)) + 1
+tfidf = counts.toarray() * idf                       # tf x idf
+tfidf = tfidf / np.linalg.norm(tfidf, axis=1, keepdims=True)   # L2-normalise each row
+print("idf by hand:", np.round(idf, 3))
+print(np.round(tfidf, 2))
+
+tv = TfidfVectorizer()
+print("sklearn idf:", np.round(tv.fit(demo).idf_, 3))
+print(np.round(tv.transform(demo).toarray(), 2))</code></pre>
+<pre class="output"><code>idf by hand: [1.693 1.693 1.693 1.288 1.693 1.693 1.693 1.693 1.693]
+[[0.53 0.53 0.   0.4  0.   0.   0.   0.   0.53]
+ [0.   0.   0.   0.47 0.   0.   0.62 0.62 0.  ]
+ [0.   0.   0.58 0.   0.58 0.58 0.   0.   0.  ]]
+sklearn idf: [1.693 1.693 1.693 1.288 1.693 1.693 1.693 1.693 1.693]
+[[0.53 0.53 0.   0.4  0.   0.   0.   0.   0.53]
+ [0.   0.   0.   0.47 0.   0.   0.62 0.62 0.  ]
+ [0.   0.   0.58 0.   0.58 0.58 0.   0.   0.  ]]</code></pre>
+<p>Identical. You now know exactly what <code>TfidfVectorizer</code> computes. On 144,535 tweets, "the" appears in almost every message (low idf) while "trapped" is rare (high idf), so "trapped" gets far more weight. That is what we want.</p>
+
+<h2>Part 4: The settings we use</h2>
+<table>
+<tr><th>Setting</th><th>Value</th><th>What it does and why</th></tr>
+<tr><td><code>ngram_range</code></td><td><code>(1, 2)</code></td><td>Use single words <b>and</b> pairs of neighbouring words (<b>bigrams</b>). "need help", "people trapped", "death toll", "praying for" carry meaning that single words miss.</td></tr>
+<tr><td><code>min_df</code></td><td><code>2</code></td><td>Ignore words that appear in only one message (typos, usernames). They can't help with new messages.</td></tr>
+<tr><td><code>max_features</code></td><td><code>50000</code></td><td>Keep only the 50,000 most frequent words and pairs. Smaller model, faster, and the JSON file for PHP stays small (3.6 MB).</td></tr>
+<tr><td><code>sublinear_tf</code></td><td><code>True</code></td><td>Use 1 + log(tf) instead of raw tf. Saying "help" 5 times doesn't make a message 5× more of a request.</td></tr>
+</table>
+<p>Page 7 tests other values of these settings properly with cross-validation.</p>
+
+<h2>Part 5: Do it on the real data</h2>
+<pre><span class="label">notebook 04 · cell 4</span><code>train = pd.read_csv("../data/processed/train.csv")
+test = pd.read_csv("../data/processed/test_nepal.csv")
+train["clean"] = train["text"].map(clean_text)
+test["clean"] = test["text"].map(clean_text)
+
+vec = TfidfVectorizer(ngram_range=(1, 2), min_df=2, max_features=50000, sublinear_tf=True)
+X_train = vec.fit_transform(train["clean"])    # LEARN the vocabulary + idf from training data only
+X_test = vec.transform(test["clean"])          # APPLY the same vocabulary to the test data
+
+print("X_train:", X_train.shape, "| non-zero values:", X_train.nnz)
+print("X_test :", X_test.shape)
+print("filled :", round(100 * X_train.nnz / (X_train.shape[0] * X_train.shape[1]), 3), "%")</code></pre>
+<pre class="output"><code>X_train: (144535, 50000) | non-zero values: 3502789
+X_test : (11013, 50000)
+filled : 0.048 %</code></pre>
+
+<div class="box bad"><span class="t">The most important line on this page: fit on train, transform test</span><code>fit_transform</code> on training data learns the vocabulary and the idf values. On test data you only call <code>transform</code>. If you called <code>fit</code> on the test set, you would use test information (its words and their frequencies) to build the model. That is leakage, and examiners check for it.</div>
+
+<h3>Sparse matrices</h3>
+<p>144,535 × 50,000 = 7.2 billion cells. As normal numbers that would need about 58 GB of memory. But each tweet only uses about 25 of the 50,000 columns, so almost every cell is 0. A <b>sparse matrix</b> stores only the non-zero values and their positions. That is why <code>X_train</code> fits easily in memory. Use <code>.toarray()</code> only on tiny pieces.</p>
+
+<h3>Look inside one row</h3>
+<pre><span class="label">notebook 04 · cell 5</span><code>words = vec.get_feature_names_out()
+row = X_train[1]                                   # one tweet as a sparse row
+print(train["clean"].iloc[1])
+for j, v in sorted(zip(row.indices, row.data), key=lambda x: -x[1]):
+    print(f"  {words[j]:30s} {v:.3f}")</code></pre>
+<pre class="output"><code>cracked wine casks damaged historical buildings and coffee shops this napa earthquake is the biggest first world disaster
+  cracked                        0.307
+  historical                     0.305
+  shops                          0.291
+  buildings and                  0.281
+  earthquake is                  0.268
+  coffee                         0.264
+  the biggest                    0.262
+  biggest                        0.236
+  wine                           0.233
+  napa earthquake                0.229
+  napa                           0.201
+  buildings                      0.199
+  is the                         0.185
+  world                          0.181
+  damaged                        0.178
+  first                          0.171
+  disaster                       0.161
+  this                           0.112
+  earthquake                     0.112
+  is                             0.093
+  and                            0.077
+  the                            0.063</code></pre>
+<p>Rare, specific words ("cracked", "historical") and pairs ("buildings and") score highest; very common words ("the", "and", "is") score lowest. Notice "earthquake" is low too: in a disaster dataset almost every tweet mentions one, so it doesn't tell tweets apart. TF-IDF works out "importance" automatically. Only about 24 of the 50,000 columns are non-zero for a typical tweet (0.048% filled).</p>
+
+<h2>Check your understanding</h2>
+<div class="quiz">
+<details><summary>Explain TF-IDF in one sentence.</summary>A word's score in a message is high when it appears in that message but is rare across all messages, so specific words like "trapped" count more than common ones like "the".</details>
+<details><summary>Why do we L2-normalise each row?</summary>So every message vector has length 1. Otherwise long messages would get larger values just because they have more words, and the model would treat them differently for the wrong reason.</details>
+<details><summary>Why fit the vectorizer on training data only?</summary>The vocabulary and idf values are part of the model. Learning them from test data would leak test information into training and make the test score unrealistically good.</details>
+<details><summary>What do bigrams add? Give an example.</summary>Word pairs keep a little word order: "not safe" vs "safe", "death toll", "need help". Single words alone lose these.</details>
+<details><summary>What does bag of words lose? Is that a problem?</summary>Word order and grammar ("dog bites man" = "man bites dog"). For sorting messages by topic it matters little; bigrams recover some order. It's a known limitation to mention.</details>
+<details><summary>Why is the cleaning function in a .py file and not in the notebook?</summary>Training, retraining and the PHP version must clean text identically. One shared file means one definition. If the cleaning ever differs between training and use, predictions silently get worse.</details>
+</div>
+
+<h2>Checklist</h2>
+<ul class="checklist">
+<li><label><input type="checkbox"> <code>src/sahayog_text.py</code> created, and the 4 examples give the same output</label></li>
+<li><label><input type="checkbox"> My hand-calculated TF-IDF matches scikit-learn</label></li>
+<li><label><input type="checkbox"> <code>X_train</code> is 144,535 × 50,000</label></li>
+<li><label><input type="checkbox"> I can explain fit vs transform and why it matters</label></li>
+</ul>
+
+<div class="pager"></div>
+</main>
+</div>
+<script src="assets/guide.js"></script>
+</body>
+</html>

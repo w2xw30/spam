@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>8. Explain it and study errors · Sahayog AI guide</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="layout">
+<nav id="side"></nav>
+<main>
+
+<h1>8. Explain the model and study its errors</h1>
+<p class="lead">Open the model up: which words drive each category, why did it make <i>this</i> prediction, and what do its mistakes really look like? This is the most impressive page in a viva.</p>
+<div class="meta"><span>Time: 2–4 days</span><span>Notebook: 08_explain.ipynb</span><span>Deadline: 20 Jan</span><span>Rubric: interpretability / explainability, interpretation</span></div>
+
+<h2>Why explainability matters here</h2>
+<ul>
+<li><b>Trust:</b> a coordinator will not act on "the AI says request" alone. "Request, because of: <i>need, food, tents</i>" can be checked in one second.</li>
+<li><b>Debugging:</b> explanations reveal shortcuts (like hurricane names) that scores alone hide.</li>
+<li><b>Ethics:</b> decisions about who gets help must be explainable. Humans stay in charge.</li>
+</ul>
+<p>Logistic Regression is a <b>glass-box</b> model: its weights <i>are</i> the explanation. No extra tools are needed.</p>
+
+<h2>Global explanation: what did it learn per class?</h2>
+<p>Each class has 50,000 weights, one per word or pair. The largest positive weights are the words that push most strongly towards that class.</p>
+<pre><span class="label">notebook 08 · cell 1</span><code>import sys
+sys.path.append("../src")
+from sahayog_text import clean_text
+
+import numpy as np
+import pandas as pd
+import joblib
+
+model = joblib.load("../models/category_model.joblib")
+vec = model.named_steps["tfidf"]
+clf = model.named_steps["clf"]
+words = vec.get_feature_names_out()          # column number -> word
+
+for k, cls in enumerate(clf.classes_):
+    top = np.argsort(clf.coef_[k])[::-1][:12]   # indices of the 12 biggest weights
+    print(f"{cls:16s}", ", ".join(words[top]))</code></pre>
+<pre class="output"><code>damage           damage, destroyed, damaged, landslide, destruction, damages, buildings, avalanche, power, homes, collapsed, roads
+help_offered     donate, donations, rescue, volunteers, relief, donated, rescued, donating, donation, helping, aid, rescuers
+not_actionable   prayers, ebola, mers, pray, thoughts, rubyph, suffolk, praying, warning, praying for, mora, trump
+people_affected  evacuation, killed, dead, deaths, evacuees, evacuations, evacuate, displaced, death, died, evacuated, kills
+request          help, need, food, needed, please, needs, tent, tents, urgent, water, am, aid</code></pre>
+<ul>
+<li><code>np.argsort</code> returns the positions that would sort the array; <code>[::-1]</code> reverses it (biggest first); <code>[:12]</code> takes the first 12.</li>
+<li>Mostly excellent: <i>destroyed, collapsed</i> → damage; <i>donate, volunteers</i> → help offered; <i>killed, evacuation</i> → people affected; <i>need, food, tents, urgent</i> → request.</li>
+<li><b>Spot the shortcuts in not_actionable</b>: <i>ebola, mers</i> (disease outbreaks, all labelled not actionable), <i>rubyph</i> (a typhoon hashtag), <i>suffolk</i>, <i>mora</i>, <i>trump</i>. These are event-specific, not about meaning. Harmless for Nepal, but a good example of what a model picks up from its data. Mention it in your report as a limitation.</li>
+<li>Interesting: <i>rescue</i> and <i>rescued</i> point to <code>help_offered</code>, because in the training data they mostly appear in "rescue teams arrived" news, not in cries for help. That's why "need rescue" isn't automatically a request. The rules on page 10 cover it.</li>
+</ul>
+
+<h2>Local explanation: why <i>this</i> prediction?</h2>
+<p>For one message, the class score is a sum: <i>score = bias + Σ (tf-idf value × weight)</i>. So each word's <b>contribution</b> is simply <i>tf-idf value × weight</i>. Sort them and you have the explanation.</p>
+<pre><span class="label">notebook 08 · cell 2</span><code>def explain(text, n=5):
+    x = vec.transform([clean_text(text)])        # 1 x 50000 sparse row
+    proba = clf.predict_proba(x)[0]
+    k = int(np.argmax(proba))                    # winning class
+    idx = x.indices                              # columns of the words in this message
+    contrib = x.data * clf.coef_[k, idx]         # tf-idf value x weight, per word
+    order = np.argsort(contrib)[::-1][:n]
+    reasons = [(words[idx[i]], round(float(contrib[i]), 3)) for i in order]
+    return clf.classes_[k], round(float(proba[k]), 2), reasons
+
+for msg in ["2 people trapped under a collapsed house in Barhabise, need ambulance",
+            "We need food and tents for 50 families in Gorkha",
+            "Please help, my family is stuck in Kathmandu and we cannot contact them"]:
+    label, conf, reasons = explain(msg)
+    print(f"{msg}\n   -> {label} ({conf})  because {reasons}\n")</code></pre>
+<pre class="output"><code>2 people trapped under a collapsed house in Barhabise, need ambulance
+   -> damage (0.39)  because [('collapsed', 1.74), ('house', 0.901), ('under', 0.176), ('house in', 0.156), ('people trapped', 0.036)]
+
+We need food and tents for 50 families in Gorkha
+   -> request (0.99)  because [('need', 1.479), ('food', 1.377), ('tents', 1.179), ('we need', 0.41), ('need food', 0.313)]
+
+Please help, my family is stuck in Kathmandu and we cannot contact them
+   -> request (1.0)  because [('help', 1.058), ('please', 0.77), ('please help', 0.608), ('help my', 0.501), ('cannot', 0.406)]</code></pre>
+<p>Now the Barhabise case makes sense: "collapsed" and "house" are strong <code>damage</code> words, and "trapped" isn't in the top 5. The model is doing what its data taught it. This is the explanation Sahayog will show next to every prediction (page 9 does the same in PHP).</p>
+
+<h2>Error analysis: read the mistakes</h2>
+<p>Scores tell you <i>how much</i> the model fails, errors tell you <i>why</i>. The most surprising number on page 6 was request precision: only 3%. Let's read the "false alarms".</p>
+<pre><span class="label">notebook 08 · cell 3</span><code>test = pd.read_csv("../data/processed/test_nepal.csv")
+test["pred"] = model.predict(test["text"].map(clean_text))
+
+false_alarms = test[(test["pred"] == "request") & (test["label"] != "request")]
+print("predicted request but labelled otherwise:", len(false_alarms))
+print(false_alarms["label"].value_counts(), "\n")
+for _, r in false_alarms.sample(12, random_state=3).iterrows():
+    print(f"[{r['label']}] {r['text'][:115]}")</code></pre>
+<pre class="output"><code>predicted request but labelled otherwise: 1183
+label
+not_actionable     716
+help_offered       403
+people_affected     54
+damage              10
+
+[not_actionable] #Repost clean.water with repostapp.�����ȋ�ȋ�ȉ��#Repost @charitywater with repostapp.�����ȋ�ȋ�ȉ��The people of Nepal
+[not_actionable] RT @neptunecym: Please retweet and keep #PrayForNepal. Any clues please mention me asap. #NepalEarthquake http://t.
+[not_actionable] RT @johnspatricc: ‰ Õ http://t.co/7ODcTiHpQJ #Nepalearthquake Nepal earthquake Villages Near Nepal Earthquake s Epi
+[not_actionable] IOC promises help for Nepal after earthquake http://t.co/qraRVGumkh
+[not_actionable] Mega earthquake hits Kathmandu. Everyone from everywhere whatever you can Please help  #help #Nepal #earthquakeNepa
+[not_actionable] #Apple #Nepal #Sadhu #Photo: @hacerfotos Info help: http://t.co/9GMFuPQwIz http://t.co/wgmgz5SGhd
+[not_actionable] @GhimirePrashant can you give me examples, please (maybe screenshot)? I think only people in Nepal can see it. I'll
+[people_affected] RT @RW_HITMAN: According to @LambaAlka modi is helping nepal because there were 500 gujrati trapped. This women is
+[help_offered] A new indiegogo project: Tue Apr 28 '15 Announcement from Help Bailey and Sydney in Nepal http://t.co/YVtkVa3JMR #c
+[help_offered] RT @eu_echo: EU response to the #NepalQuake: ‰âÂ3M for immediate response + MS contributions, experts, EUCPM: http:
+[not_actionable] It's time to unite. Lets help neighbours in our surrounding living in tents. #help #unity #NepalQuake #kathmandu
+[help_offered] @MEAIndia @MEAcontrolroom @narendramodi @narendramodi_in Indian embassy in Nepal shud also help Nepalese people wit</code></pre>
+<div class="box why"><span class="t">What you are looking at</span>Read the twelve one by one. Some are real model mistakes: "IOC promises help for Nepal" and the EU funding tweet are news about help (they contain "help" and "response"). Some are borderline ("Indian embassy … shud also help Nepalese people"). But some are <b>real appeals that the human labellers put in another class</b>: <i>"Mega earthquake hits Kathmandu. Everyone from everywhere whatever you can Please help"</i> is labelled <code>not_actionable</code>, and "Any clues please mention me asap" looks like someone searching for a person. In those cases the model is arguably right and the label is wrong. That means the official request precision (3%) <b>underestimates</b> the model.</div>
+
+<h3>The audit: turn this into evidence</h3>
+<p>"Some labels are wrong" is a claim. Measure it instead. Export 50 random false alarms and judge each one yourself (ideally two teammates each judge them separately, then compare):</p>
+<pre><span class="label">notebook 08 · cell 4</span><code>audit = false_alarms.sample(50, random_state=1)[["text", "label", "pred"]].copy()
+audit["my_verdict"] = ""          # fill in: request / not_request
+audit.to_csv("../reports/audit_request_false_alarms.csv", index=False, encoding="utf-8")
+print("saved", len(audit), "rows for manual review")</code></pre>
+<pre class="output"><code>saved 50 rows for manual review</code></pre>
+<p>Open the CSV in Excel, fill <code>my_verdict</code> for each row using one simple rule written down beforehand: <i>"a request = someone asks for something specific for people in the disaster (rescue, food, shelter, contact, medical)"</i>. Then:</p>
+<pre><span class="label">notebook 08 · after you fill the CSV (not run here)</span><code>audit = pd.read_csv("../reports/audit_request_false_alarms.csv")
+share = (audit["my_verdict"].str.strip().str.lower() == "request").mean()
+print(f"{share:.0%} of the model's 'false alarms' are actually requests")</code></pre>
+<p>Report it like this: <i>"In a manual audit of 50 randomly sampled false-positive requests, X% were genuine requests mislabelled in the dataset, so the reported precision is a lower bound."</i> If two people judged, also report how often they agreed. This is a <b>very</b> strong point for your viva.</p>
+
+<h3>Missed requests (false negatives)</h3>
+<pre><span class="label">notebook 08 · cell 5</span><code>missed = test[(test["label"] == "request") & (test["pred"] != "request")]
+print("real requests the model missed:", len(missed))
+print(missed["pred"].value_counts(), "\n")
+for _, r in missed.sample(8, random_state=0).iterrows():
+    print(f"[pred {r['pred']}] {r['text'][:115]}")</code></pre>
+<pre class="output"><code>real requests the model missed: 55
+pred
+people_affected    28
+not_actionable     13
+help_offered        9
+damage              5
+
+[pred people_affected] #subreddit #nepal 27 yr old Hong Kong female med student missing since Saturday http://t.co/6ypEtVmFlT .@9774u
+[pred people_affected] Six #Dubai trekkers missing in #Nepal quake http://t.co/pufUJde2ta via @TheNationalUAE http://t.co/BakICs4y2l
+[pred not_actionable] Have U seen this woman? Treking in Dhaulagiri #�__���_��_�����_� #NepalEarthquake #�_�����_��__�__  #�_���Έ__�__�_ш
+[pred not_actionable] #NepalEarthquake #NepalQuake #FindJoshua please look for Joshua Edwards near Annapurna/lamjung!!! http://t.co/j7TSr
+[pred not_actionable] Fears for Nepal's 'invisible' Tibetan refugees http://t.co/3Im9hIO4ha #news  ��� Tidings (_tidings_) April 27, 2015
+[pred not_actionable] SA adventurer tells of bodies, terror on mountain http://t.co/7ZNQ4GGcy4 #NepalQuake
+[pred people_affected] 2 from Bellingham among those missing in Nepal; relative hears from Seattle hiker�۪s group #Seattle - http://t.co/p
+[pred damage] #NepalEarthquake survivers in Melamchi area not rescued yet. Roads damaged. Need at least 3 choppers please. https:</code></pre>
+<p>Two lessons here:</p>
+<ul>
+<li><b>Most missed requests are still caught.</b> 33 of the 55 went to <code>people_affected</code> or <code>damage</code>, which are still flagged as actionable and reach a coordinator. "Six Dubai trekkers missing" as <code>people_affected</code> is a perfectly sensible answer. That's why the "actionable" view (74% recall) is the number that matters operationally.</li>
+<li><b>Label noise goes both ways.</b> "SA adventurer tells of bodies, terror on mountain" is labelled <code>request</code>, but it's a news story. Meanwhile "survivors in Melamchi not rescued yet… Need at least 3 choppers please" is a true, urgent request that the model called <code>damage</code> (because of "roads damaged"). The rules on page 10 were extended because of this example: "not rescued" now makes a message CRITICAL and "choppers" adds the rescue need.</li>
+</ul>
+
+<h2>Error categories for your report</h2>
+<table>
+<tr><th>Error type</th><th>Example pattern</th><th>Possible fix</th></tr>
+<tr><td>Label noise</td><td>A real request labelled "not actionable"</td><td>Audit; relabel; retrain from coordinator corrections (page 11)</td></tr>
+<tr><td>Shared vocabulary</td><td>"Nepal needs our help, donate" → request</td><td>More examples of donation appeals; rules for money words (page 11)</td></tr>
+<tr><td>Mixed messages</td><td>"collapsed house, people trapped" → damage vs request</td><td>Show top-2 classes; urgency rules (page 10)</td></tr>
+<tr><td>Style shift</td><td>Sahayog messages are first-person, tweets are often news</td><td>Collect real Sahayog messages via the retraining loop</td></tr>
+<tr><td>Shortcut words</td><td>"ebola", "rubyph" → not actionable</td><td>Testing on unseen events exposes it; more diverse data</td></tr>
+</table>
+
+<p>Now re-read <a href="results-explained.html">Is the model good?</a>. With the audit result in hand, you can say how much of the low precision comes from label mistakes rather than the model.</p>
+
+<h2>Check your understanding</h2>
+<div class="quiz">
+<details><summary>How do you explain a single Logistic Regression prediction?</summary>The class score is the bias plus the sum over words of (tf-idf value × that class's weight for the word). Each product is that word's contribution. Sorting the contributions shows which words pushed the prediction most.</details>
+<details><summary>What is the difference between global and local explanation?</summary>Global: what the model learned overall (top-weighted words per class). Local: why it made one specific prediction (contributions of the words in that message).</details>
+<details><summary>Why does "rescue" point towards help_offered instead of request?</summary>In the training tweets, "rescue" mostly appears in reports of rescue teams and operations ("rescue teams arrived"), which are labelled help_offered/response efforts. The model learned the dataset's usage, which differs from how a victim uses the word.</details>
+<details><summary>Request precision is 3%. How would you defend the model in the viva?</summary>(1) Only 92 test requests, so the score is unstable. (2) Our manual audit found many "false positives" are genuine requests mislabelled in the dataset, so precision is underestimated. (3) Operationally, the actionable view finds 74% of important messages while cutting reading by 73%. (4) Every flag is checked by a human, so a false alarm costs seconds, not lives.</details>
+<details><summary>Why is a glass-box model useful here compared to, say, a deep neural network?</summary>Its weights directly explain predictions, which coordinators and examiners can check. A neural network might score somewhat higher but needs extra tools to explain and much more computing power, and it can't run as simple maths in PHP.</details>
+</div>
+
+<h2>Checklist</h2>
+<ul class="checklist">
+<li><label><input type="checkbox"> Top words per class printed, and I found the shortcut words</label></li>
+<li><label><input type="checkbox"> <code>explain()</code> works on my own messages</label></li>
+<li><label><input type="checkbox"> 50-row audit completed (ideally by two people), and the percentage recorded</label></li>
+<li><label><input type="checkbox"> Error categories table written for the report</label></li>
+</ul>
+
+<div class="pager"></div>
+</main>
+</div>
+<script src="assets/guide.js"></script>
+</body>
+</html>

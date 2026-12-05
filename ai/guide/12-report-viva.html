@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>12. Report, demo and viva · Sahayog AI guide</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="layout">
+<nav id="side"></nav>
+<main>
+
+<h1>12. Report, demo and viva</h1>
+<p class="lead">Turn the work into marks: a user test that proves value, a README, a clear report chapter, a demo that can't fail, and answers to the questions examiners actually ask.</p>
+<div class="meta"><span>Deadline: report draft 2 Feb, final demo 28 Feb</span><span>Rubric: explain and defend, documentation, reproducibility</span></div>
+
+<h2>1. The user test (objective O6)</h2>
+<p>Scores on tweets are indirect. The strongest evidence that Sahayog helps is a small experiment with people. It takes one afternoon.</p>
+<ol class="steps">
+<li><b>Prepare 50 messages</b>: 10 real requests written like Sahayog messages (vary the wording, include 3 critical ones), 10 people-affected, 5 damage, 10 help-offered, 15 noise. Write down the correct answer for each <i>before</i> the test.</li>
+<li><b>Recruit 4–6 people</b> (classmates who are not on the team). Split them into two groups.</li>
+<li><b>Group A sorts by hand</b>: a spreadsheet of the 50 messages, and they mark which need action and how urgent.</li>
+<li><b>Group B uses Sahayog</b>: same 50 messages in the Relief Desk with AI category, urgency and reasons shown.</li>
+<li><b>Measure</b> for each person: total time, critical messages missed, actionable messages missed, wrong urgency.</li>
+<li><b>Report</b> a small table plus 2–3 quotes from participants. With so few people, don't claim statistical significance; describe it as a pilot study.</li>
+</ol>
+<table>
+<tr><th>Measure</th><th class="n">By hand (avg)</th><th class="n">With Sahayog (avg)</th></tr>
+<tr><td>Time for 50 messages</td><td class="n">… min</td><td class="n">… min</td></tr>
+<tr><td>Critical messages missed (of 3)</td><td class="n">…</td><td class="n">…</td></tr>
+<tr><td>Actionable messages missed (of 25)</td><td class="n">…</td><td class="n">…</td></tr>
+</table>
+
+<h2>2. README for the AI folder</h2>
+<p>A rubric item ("clear documentation and reproducible implementation"). Save as <code>ai/README.md</code>:</p>
+<pre><span class="label">ai/README.md</span><code># Sahayog AI module
+
+Classifies disaster messages into 5 categories (request, people_affected, damage,
+help_offered, not_actionable) and adds rule-based need type, urgency, people count,
+place and duplicate detection. Trained in Python, served in PHP.
+
+## Results (unseen 2015 Nepal earthquake)
+- macro-F1 0.453 (majority baseline 0.169); grouped cross-validation macro-F1 0.600
+- finds 74% of actionable messages while flagging 27% of all messages
+- PHP and Python predictions identical on 505 test cases
+
+## Reproduce
+1. python -m venv .venv  and  .venv\Scripts\Activate.ps1
+2. pip install -r requirements.txt
+3. Download the datasets into data/raw (see data/raw/SOURCES.md)
+4. Run notebooks/02 to 10 in order (02 builds data/processed, 05 to 07 train, 09 exports, 10 builds places.csv)
+5. php php/parity_test.php   (must print PASS)
+6. php php/rules_test.php    (all tests pass)
+
+## Layout
+notebooks/   step-by-step work: prepare, EDA, features, model, evaluate, compare, explain, export
+src/         sahayog_text.py: shared text cleaning
+php/         SahayogClassifier, SahayogRules, TrustScorer, API endpoints, tests
+models/      category_model.joblib, sahayog_model.json, places.csv
+retrain.py   retraining from coordinator corrections
+
+## Data and licences
+CrisisBench and HumAID (QCRI), CC BY-NC-SA 4.0, non-commercial use with attribution.
+Nepal municipalities GeoJSON: mesaugat/geoJSON-Nepal, MIT licence.</code></pre>
+
+<h2>3. The AI chapter of your report</h2>
+<table>
+<tr><th>Section</th><th>Content</th><th>From page</th></tr>
+<tr><td>Problem and objectives</td><td>Messages from many channels; responders can't read them all. Objectives O1–O6 with targets.</td><td>index, 6</td></tr>
+<tr><td>Related work</td><td>QuakeMap/Ushahidi (manual sorting), CrisisNLP / CrisisBench / HumAID (datasets and benchmarks), BIPAD and SetuRapid (no AI triage)</td><td>team brief</td></tr>
+<tr><td>Data</td><td>Sources, licences, filtering decisions with reasons (table), the crisislext6 finding, dedup + leakage check, final counts</td><td>2</td></tr>
+<tr><td>EDA</td><td>3 charts + the 6 observations</td><td>3</td></tr>
+<tr><td>Method</td><td>Cleaning, TF-IDF (with the formula), Logistic Regression, class weights, why split by event</td><td>4, 5</td></tr>
+<tr><td>Experiments</td><td>Baseline vs 3 models with GroupKFold; grid search; the class-weight trade-off</td><td>5, 7</td></tr>
+<tr><td>Results</td><td>Classification report, confusion matrix, actionable view, objectives table</td><td>6</td></tr>
+<tr><td>Interpretation</td><td>Top words, local explanations, error analysis, audit result, error categories</td><td>8</td></tr>
+<tr><td>Deployment and integration</td><td>JSON export, PHP classifier, parity test, API, rules, duplicates, trust, retraining loop (one architecture diagram)</td><td>9–11</td></tr>
+<tr><td>User evaluation</td><td>The user test</td><td>12</td></tr>
+<tr><td>Ethics</td><td>See below</td><td>12</td></tr>
+<tr><td>Limitations and future work</td><td>See below</td><td>12</td></tr>
+</table>
+
+<h3>Limitations (be honest; it earns marks)</h3>
+<ul>
+<li>English only; no Nepali or romanised Nepali model. Romanised keywords in the rules are a small stop-gap.</li>
+<li>Trained on tweets, used on Sahayog messages (different style). The retraining loop is the fix.</li>
+<li>Label noise in the datasets limits measurable performance; the audit quantifies it.</li>
+<li>Only 92 Nepal requests, so request scores are unstable.</li>
+<li>The model learned some event-specific shortcut words.</li>
+<li>Rules are hand-written and will miss phrasings; need type and urgency are not learned.</li>
+<li>The places map has 747 of Nepal's 753 local levels.</li>
+<li>Trust weights are hand-chosen until enough labelled reports exist.</li>
+</ul>
+<h3>Future work</h3>
+<ul>
+<li>Collect and label Nepali / romanised Nepali messages; add character n-grams for spelling variants.</li>
+<li>Label urgency and need type on real Sahayog messages, then learn them.</li>
+<li>Try a small multilingual transformer model (needs a Python service; compare cost vs gain).</li>
+<li>Learn trust weights from coordinator verdicts; schedule automatic retraining.</li>
+</ul>
+
+<h3>Ethics</h3>
+<ul>
+<li><b>Human in the loop:</b> the AI suggests; coordinators decide. Low confidence (&lt; 0.5) is shown as "please review".</li>
+<li><b>Asymmetric errors:</b> we deliberately favour recall for actionable messages, and nothing is auto-deleted.</li>
+<li><b>Explainability:</b> every category, urgency and trust score comes with reasons.</li>
+<li><b>Privacy:</b> Nepal's Individual Privacy Act 2075: collect only what's needed, coordinators-only access to personal data, public map shows area-level needs only.</li>
+<li><b>Bias:</b> the model is English-only and trained mostly on other countries' disasters. People who write differently may be served worse; measure it with the retraining feedback.</li>
+<li><b>Data licences:</b> CC BY-NC-SA, non-commercial with attribution.</li>
+</ul>
+
+<h2>4. The demo (AI part, about 4 minutes)</h2>
+<ol class="steps">
+<li><b>The problem (20 s):</b> "11,013 tweets from the Nepal earthquake. Most are noise. Which ones need help?"</li>
+<li><b>Live suggestion (60 s):</b> on the quick-report form, type <i>"We need food and tents for 50 families in Gorkha"</i>. The suggestion appears: request 99%, because of need, food, tents.</li>
+<li><b>The hard case (60 s):</b> hotline screen in Java, enter <i>"2 people trapped under a collapsed house in Barhabise, Sindhupalchok. Need ambulance!"</i>. Show: category unsure (needs review), but CRITICAL because "trapped", rescue + medical, 2 people, pin on Barhabise. "ML sorts, rules catch the life-critical details, humans decide."</li>
+<li><b>Duplicate (30 s):</b> send a second wording of the same report; it merges into the first incident.</li>
+<li><b>Scam (30 s):</b> "send money to esewa 98…" gets trust 5 with reasons; flagged, not deleted.</li>
+<li><b>Evidence (30 s):</b> one slide: baseline 0.17 → our model 0.45 on an unseen disaster; 74% of actionable messages found while reading 27%; PHP = Python 505/505.</li>
+</ol>
+<div class="box warn"><span class="t">Make the demo unbreakable</span>
+<ul>
+<li>Run it on a local copy (XAMPP) as well as the server; switch if the network fails.</li>
+<li>Pre-type every demo message in a text file and paste it; no typing under pressure.</li>
+<li>Record a backup video of the whole demo the week before.</li>
+<li>Prepare one <b>honest failure case</b> to show on purpose (e.g. a donation appeal the model calls a request) and explain it. Examiners trust teams that know their system's limits.</li>
+</ul></div>
+
+<h2>5. Viva questions and model answers</h2>
+<p>Practise out loud. Better still, have a teammate ask them in random order. The team brief also says every member should be able to present every module, so teach your teammates the short versions.</p>
+
+<h3>Problem and data</h3>
+<div class="quiz">
+<details><summary>Why machine learning and not just keywords?</summary>People describe the same need in countless ways; a keyword list can't cover them. The model learns from 144,535 labelled examples, weighting 50,000 words and word pairs. We still use keywords where they're the right tool: for guaranteed safety rules like "trapped" → critical.</details>
+<details><summary>Where does your data come from? Is it real?</summary>Real tweets from real disasters, labelled by trained human annotators, published by QCRI: CrisisBench and HumAID, CC BY-NC-SA 4.0. The test set is the 2015 Nepal earthquake.</details>
+<details><summary>Why didn't you train on Nepal data?</summary>To prove the model works on a disaster it has never seen, which is what Sahayog needs for the next disaster. Nepal is held out completely; no Nepal tweet is used in training.</details>
+<details><summary>How did you avoid data leakage?</summary>Split by event, not randomly; near-duplicate removal with a normalised key; a check that no training text appears in the test set (zero found); vectorizer fitted on training data only; model choice by grouped cross-validation, not by the test score.</details>
+<details><summary>Why did you remove some data?</summary>Non-English tweets (English-only model). The crisislext6 source, because it was only annotated for relevance: 100% of its 49,670 tweets have generic labels, which would teach the model that casualty tweets are not actionable. The "affected_individual" label, because its meaning is mixed.</details>
+</div>
+
+<h3>Method</h3>
+<div class="quiz">
+<details><summary>Explain TF-IDF.</summary>Each message becomes a vector with one value per word or word pair: how often it appears in the message (1 + log), times how rare it is across all messages, normalised to length 1. Specific words like "trapped" score high; common words like "the" score low.</details>
+<details><summary>Explain how Logistic Regression makes a prediction.</summary>For each class, it multiplies each feature by a learned weight and adds a bias to get a score; softmax turns the 5 scores into probabilities that sum to 1. Training adjusts weights by gradient descent to minimise log loss.</details>
+<details><summary>Why Logistic Regression and not a neural network?</summary>It had the best grouped cross-validation score of the models we tried, gives probabilities, is fully explainable through its weights, trains in seconds, and runs as plain arithmetic in PHP on a server without Python. A transformer might score higher but needs GPU or Python serving and is harder to explain. It's in our future work.</details>
+<details><summary>What is class_weight="balanced" and why use it?</summary>It weights each class inversely to its frequency in the loss, so rare classes like request (weight 3.06) aren't ignored in favour of not_actionable (0.36). It raised recall of actionable messages from 52% to 74% at the cost of more false alarms, which is the right trade-off when a missed request is far worse than a false alarm.</details>
+<details><summary>What is cross-validation and why GroupKFold?</summary>Repeatedly training on part of the training data and validating on the rest, averaging the scores, so we can compare models without touching the test set. GroupKFold keeps each disaster entirely in one fold, so each validation measures performance on unseen disasters.</details>
+</div>
+
+<h3>Results</h3>
+<div class="quiz">
+<details><summary>Your macro-F1 is only 0.45. Isn't that poor?</summary>It's on a disaster the model never saw, with noisy labels, and it's 2.7× the baseline (0.169). On unseen disasters in cross-validation it's 0.60. The practical measure: it narrows 11,013 messages to 2,929 that contain 74% of all actionable ones. And our manual audit showed many "errors" are mislabelled tweets, so the true performance is higher than the score.</details>
+<details><summary>Why is accuracy not your main metric?</summary>73% of Nepal tweets are not actionable, so always guessing that gets 73% accuracy and is useless. Macro-F1 gives every class equal weight.</details>
+<details><summary>Why is request precision so low?</summary>Only 92 test requests; donation appeals share request vocabulary; request training data partly comes from SMS/news style; and label noise: our audit found genuine requests labelled as other classes. In Sahayog every flag is checked by a human, so a false alarm costs seconds.</details>
+<details><summary>Did tuning improve the model?</summary>Barely: all 12 grid combinations were within 0.015 of each other, smaller than the variation between folds. That tells us the model isn't sensitive to these settings and that gains must come from better data, which is what the retraining loop provides.</details>
+</div>
+
+<h3>Integration and ethics</h3>
+<div class="quiz">
+<details><summary>How does a Python model run on a PHP server?</summary>We export the vocabulary, idf values, weights and biases to JSON. PHP reimplements cleaning, TF-IDF, the weighted sums and softmax. A parity test on 505 cases proves identical labels and probabilities within 0.00005.</details>
+<details><summary>Which parts are AI and which are rules?</summary>ML: the category classifier, and (once labelled data exists) the trust weights and retraining. Rules: need type, urgency, people count, place matching. Similarity-based: duplicate detection with cosine similarity on TF-IDF vectors plus place, need and time conditions.</details>
+<details><summary>What if the AI is wrong about an emergency?</summary>It never acts alone: coordinators see every message with its confidence and reasons; low confidence is marked for review; critical keywords trigger urgency regardless of the category; nothing is auto-deleted; corrections retrain the model.</details>
+<details><summary>How does the system improve over time?</summary>Coordinator corrections are stored, exported and used by retrain.py with higher weight. The new model is accepted only if it's better on held-out real messages and not worse on Nepal, then exported with a new version and checked with the parity test.</details>
+<details><summary>How is this different from BIPAD or SetuRapid?</summary>They are government systems for records and form-based requests; neither triages free-text messages with AI for responders. Sahayog reads messages from any channel, including those portals' output, and sorts, locates and de-duplicates them for NGOs and volunteers.</details>
+</div>
+
+<h2>6. References for the AI chapter</h2>
+<ol>
+<li>Alam, F., Sajjad, H., Imran, M., Ofli, F. (2021). CrisisBench: Benchmarking Crisis-related Social Media Datasets for Humanitarian Information Processing. ICWSM. arXiv:2004.06774</li>
+<li>Alam, F., Qazi, U., Imran, M., Ofli, F. (2021). HumAID: Human-Annotated Disaster Incidents Data from Twitter with Deep Learning Benchmarks. ICWSM. arXiv:2104.03090</li>
+<li>Imran, M., Mitra, P., Castillo, C. (2016). Twitter as a Lifeline: Human-annotated Twitter Corpora for NLP of Crisis-related Messages. LREC.</li>
+<li>Pedregosa, F. et al. (2011). Scikit-learn: Machine Learning in Python. JMLR 12, 2825–2830.</li>
+<li>Acharya, S. geoJSON-Nepal. github.com/mesaugat/geoJSON-Nepal (MIT licence).</li>
+</ol>
+<p>Check the author lists against the papers before submitting.</p>
+
+<h2>Final checklist</h2>
+<ul class="checklist">
+<li><label><input type="checkbox"> User test done, table filled in</label></li>
+<li><label><input type="checkbox"> <code>ai/README.md</code> and <code>requirements.txt</code> committed</label></li>
+<li><label><input type="checkbox"> All notebooks run top to bottom after a kernel restart</label></li>
+<li><label><input type="checkbox"> AI report chapter drafted (2 Feb)</label></li>
+<li><label><input type="checkbox"> Demo rehearsed 3 times, backup video recorded</label></li>
+<li><label><input type="checkbox"> I can answer every viva question above without notes</label></li>
+<li><label><input type="checkbox"> Every teammate can explain the AI part in 2 minutes</label></li>
+</ul>
+
+<div class="pager"></div>
+</main>
+</div>
+<script src="assets/guide.js"></script>
+</body>
+</html>

@@ -1,0 +1,126 @@
+text,label
+"Landslide hit our village in Chautara, 4 people buried under the mud, please send rescue team now",request
+"My father is badly injured, leg broken, we need an ambulance urgently",request
+"Need rice and drinking water for 25 families, no food since 2 days",request
+"We have no tents, 6 of us are sleeping outside in the cold, please send tarpaulin and blankets",request
+"Water is rising, around 30 families stuck on rooftops, send boats please",request
+"Pregnant woman needs to reach hospital but the road is blocked, please arrange a helicopter",request
+"Please help, my grandmother is trapped inside the collapsed house",request
+Our shelter has 200 people and we are running out of medicine,request
+Can someone bring baby formula and diapers to the school shelter in Bhaktapur,request
+"No clean water in our ward for three days, children are getting sick, please send water",request
+"We urgently need a doctor, many people have fever after the flood",request
+Requesting food packets for 50 displaced families at the community hall,request
+"Send help to Melamchi, the whole settlement is cut off",request
+"Two people stuck in a car in the flood water near the bridge, need rescue",request
+"Please send insulin, my diabetic mother has run out",request
+We need volunteers with shovels to dig out people from the debris,request
+"Old couple stranded on the second floor, water is rising, please come quickly",request
+Need blood donors of O negative at the district hospital immediately,request
+"Our village needs a generator and fuel, the clinic has no power",request
+Somebody please rescue the people stuck on the hill above the river,request
+"Help needed, my house was destroyed and we have nowhere to sleep tonight",request
+Kindly send drinking water and dry food to ward 5,request
+"Fire is spreading towards our homes, we need fire trucks now",request
+"Injured man bleeding badly near the market, please send first aid",request
+"We are 12 people trapped in the temple, no food, please evacuate us",request
+Three people died when the wall of their house collapsed last night,people_affected
+At least 15 people are missing after the landslide swept away the village,people_affected
+Hundreds of families have been displaced and are living in schools,people_affected
+Five children were injured when the school roof fell,people_affected
+The death toll from the earthquake has risen to 120,people_affected
+A woman and her son were killed by the flash flood,people_affected
+Around 2000 people evacuated from the riverside settlements,people_affected
+Twenty workers are still unaccounted for at the collapsed factory,people_affected
+Many injured people are being treated at the district hospital,people_affected
+An elderly man drowned while crossing the swollen river,people_affected
+Our neighbour lost both his parents in the earthquake,people_affected
+Two climbers missing after the avalanche on the mountain,people_affected
+Dozens of villagers have moved to relatives' homes after their houses flooded,people_affected
+"The bus fell into the river, 8 passengers dead and 20 injured",people_affected
+Missing boy found alive under the rubble after 2 days,people_affected
+Thousands are homeless after the cyclone hit the coast,people_affected
+Four members of the same family died in the landslide,people_affected
+Several people suffered burns while escaping the fire,people_affected
+Over 300 people are staying in temporary camps after the flood,people_affected
+"My cousin is still missing since the earthquake, we have not heard from him",people_affected
+Police confirmed 6 deaths and 11 injuries in the storm,people_affected
+Families from the low-lying area have been evacuated to higher ground,people_affected
+A teacher was seriously injured when the building shook,people_affected
+Seven fishermen are missing after the boat capsized in the storm,people_affected
+People with broken bones were carried to the health post,people_affected
+"The bridge over the river is washed away, the road is closed",damage
+"Electricity poles fell after the storm, the whole ward has no power",damage
+Our school building has big cracks after the earthquake,damage
+The main highway is blocked by a landslide at three places,damage
+The water supply pipeline has been destroyed by the flood,damage
+"Mobile towers are down, there is no phone network in the area",damage
+Hundreds of houses collapsed in the earthquake,damage
+The hospital roof was damaged by strong winds,damage
+Floodwater has damaged the rice fields and the irrigation canal,damage
+The suspension bridge broke and the village is now cut off,damage
+Several shops in the market were burnt down in the fire,damage
+The airport runway is flooded and all flights are cancelled,damage
+Cracks appeared on the dam wall after the tremor,damage
+Strong winds blew the roofs off many houses,damage
+The old temple in the square has partly collapsed,damage
+Road to the district headquarters has been swept away by the river,damage
+"The power station was flooded, the city is in darkness",damage
+The railway line is damaged and trains have stopped,damage
+The landslide buried part of the highway and two trucks,damage
+Many mud houses in the village have fallen down after the rain,damage
+Sewage lines burst and streets are full of dirty water,damage
+The school and the health post were both destroyed,damage
+Trees fell on the power lines during the storm,damage
+The earthquake damaged the water tank and the main pipes,damage
+Ward office building is badly cracked and unsafe to enter,damage
+"Our youth club is collecting rice and blankets for flood victims, volunteers welcome",help_offered
+Red Cross team has reached the area with relief materials and medicines,help_offered
+The army rescued 40 people from the flooded village today,help_offered
+We are offering free transport for anyone who needs to reach the hospital,help_offered
+Donate to our fund to support earthquake victims,help_offered
+Doctors from the city have set up a free health camp in the school,help_offered
+Rescue teams have been deployed to the landslide area,help_offered
+Our restaurant will provide free meals to displaced families this week,help_offered
+The government has sent helicopters to evacuate stranded people,help_offered
+"I can give shelter to two families in my house, contact me",help_offered
+Volunteers distributed 500 food packets at the camp this morning,help_offered
+NGO teams are delivering tents and hygiene kits to affected villages,help_offered
+"Blood donation camp at the community hall tomorrow, please come and donate",help_offered
+The rescue team pulled a child out of the rubble alive,help_offered
+Police and volunteers are clearing the road with machines,help_offered
+"We have a truck of drinking water ready to send, tell us where",help_offered
+Local businesses donated clothes and mattresses to the shelter,help_offered
+Engineers are inspecting damaged houses for free,help_offered
+A relief flight with medical supplies has landed,help_offered
+Students are raising money for families who lost their homes,help_offered
+Fire brigade has controlled the fire and is helping residents,help_offered
+Our team of nurses is available for night duty at the camp,help_offered
+The municipality opened a shelter at the stadium for flood victims,help_offered
+Search and rescue dogs have arrived from abroad to help,help_offered
+We are a group of 10 volunteers ready to help clean houses after the flood,help_offered
+"Praying for everyone affected by the floods, stay strong",not_actionable
+"Very sad news, the government must do more for the people",not_actionable
+My heart goes out to all the families who lost loved ones,not_actionable
+Weather forecast says more rain is expected next week,not_actionable
+"Stay away from rivers during the monsoon, be safe everyone",not_actionable
+"Watching the news about the earthquake, so terrible",not_actionable
+Why is nobody talking about climate change after these floods,not_actionable
+The minister will visit the affected district on Monday,not_actionable
+Remember to keep an emergency bag ready at home,not_actionable
+What a beautiful sunrise over the mountains today,not_actionable
+Experts say the earthquake was magnitude 6.5,not_actionable
+"Thank you to all the volunteers, you are heroes",not_actionable
+Is it true that another earthquake is coming tomorrow,not_actionable
+The cricket match has been postponed because of the rain,not_actionable
+"So many fake news posts about the disaster, please check before sharing",not_actionable
+Our thoughts are with the people of the affected region,not_actionable
+Scientists explain why landslides happen more in the monsoon,not_actionable
+Feeling scared after the aftershocks last night,not_actionable
+Disaster management training will be held in the city next month,not_actionable
+"Stay strong everyone, we will rebuild together",not_actionable
+I hope the rain stops soon,not_actionable
+Opposition party criticises the government response,not_actionable
+The documentary about the 2015 earthquake was very moving,not_actionable
+Keep calm and follow official updates only,not_actionable
+Happy to see the community coming together,not_actionable

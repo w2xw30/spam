@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3. Explore the data (EDA) · Sahayog AI guide</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="layout">
+<nav id="side"></nav>
+<main>
+
+<h1>3. Explore the data (EDA)</h1>
+<p class="lead">Exploratory Data Analysis: get to know your data before you trust a model built on it. You will make 3 charts and write 6 observations for your report.</p>
+<div class="meta"><span>Time: 2–3 days</span><span>Notebook: 03_eda.ipynb</span><span>Deadline: 14 Dec</span></div>
+
+<h2>Why EDA matters</h2>
+<p>A model only learns what is in the data, including its mistakes and quirks. EDA is how you find them before they surprise you. You are looking for answers to five questions:</p>
+<ol>
+<li><b>How balanced are the classes?</b> (Rare classes are hard to learn.)</li>
+<li><b>Does the test set look like the training set?</b> (If not, scores will drop.)</li>
+<li><b>What do the messages look like?</b> (Length, style, garbage.)</li>
+<li><b>Which words go with which class?</b> (Do they make sense, or are there "shortcut" words?)</li>
+<li><b>Are the labels trustworthy?</b> (Read real examples.)</li>
+</ol>
+
+<h2>Load and check</h2>
+<pre><span class="label">notebook 03 · cell 1</span><code>import re
+from collections import Counter
+from pathlib import Path
+import pandas as pd
+import matplotlib.pyplot as plt
+
+FIG = Path("../reports/figures")
+FIG.mkdir(parents=True, exist_ok=True)
+train = pd.read_csv("../data/processed/train.csv")
+test = pd.read_csv("../data/processed/test_nepal.csv")
+
+print(train.shape, test.shape)
+print("missing values:", train.isna().sum().to_dict())
+ORDER = ["request", "people_affected", "damage", "help_offered", "not_actionable"]</code></pre>
+<pre class="output"><code>(144535, 5) (11013, 5)
+missing values: {'text': 0, 'label': 0, 'class_label': 0, 'event': 0, 'source': 0}</code></pre>
+
+<h2>Question 1 and 2: class balance, train vs. Nepal</h2>
+<p><code>value_counts(normalize=True)</code> gives proportions instead of counts. Multiplying by 100 gives percentages. Putting train and test side by side in one DataFrame makes a grouped bar chart easy.</p>
+<pre><span class="label">notebook 03 · cell 2</span><code>pct = pd.DataFrame({
+    "Train (other disasters)": train["label"].value_counts(normalize=True) * 100,
+    "Test (Nepal 2015)": test["label"].value_counts(normalize=True) * 100,
+}).reindex(ORDER)
+print(pct.round(2))
+
+ax = pct.plot.barh(figsize=(8, 4.5), color=["#2a6f97", "#e07a5f"], width=0.8)
+ax.invert_yaxis()
+ax.set_xlabel("% of tweets")
+ax.set_title("Share of each category")
+for side in ["top", "right"]:
+    ax.spines[side].set_visible(False)
+plt.tight_layout()
+plt.savefig(FIG / "eda_category_share.png", dpi=130)
+plt.show()</code></pre>
+<pre class="output"><code>                 Train (other disasters)  Test (Nepal 2015)
+label
+request                                6.53               0.84
+people_affected                       10.19               6.52
+damage                                 9.15               2.81
+help_offered                          19.28              16.50
+not_actionable                        54.85              73.34</code></pre>
+<figure><img class="chart" src="img/eda_category_share.png" alt="Horizontal bar chart: share of each category in train vs Nepal test. not_actionable is 55% of train and 73% of Nepal; request is 6.5% of train and 0.8% of Nepal."><figcaption>Your chart should look like this.</figcaption></figure>
+<div class="box why"><span class="t">What this tells you</span>
+<ul>
+<li><b>Imbalance:</b> more than half of training tweets are <code>not_actionable</code>. Without help, a model will lean towards that answer.</li>
+<li><b>Distribution shift:</b> Nepal has a different mix. It has far more <code>not_actionable</code> (73%) and very few <code>request</code> tweets (0.84% = 92 tweets). The model is trained on one mix and tested on another, which is realistic (every disaster is different) but lowers scores.</li>
+</ul></div>
+
+<p>A second chart with absolute counts (leaving out the giant class so the small ones are visible):</p>
+<pre><span class="label">notebook 03 · cell 3</span><code>counts = train["label"].value_counts().reindex(ORDER[:-1])
+ax = counts.plot.barh(figsize=(8, 3.6), color="#2a6f97")
+ax.invert_yaxis()
+ax.set_xlabel("number of training tweets")
+ax.set_title("Training tweets per useful category")
+for i, v in enumerate(counts):
+    ax.text(v + 60, i, f"{v:,}", va="center", fontsize=9)    # write the number at the end of each bar
+for side in ["top", "right"]:
+    ax.spines[side].set_visible(False)
+plt.tight_layout()
+plt.savefig(FIG / "eda_train_counts.png", dpi=130)
+plt.show()</code></pre>
+<figure><img class="chart" src="img/eda_train_counts.png" alt="Bar chart of training tweets per category: help_offered 27,865; people_affected 14,730; damage 13,221; request 9,439."></figure>
+
+<h2>Question 3: what do messages look like?</h2>
+<pre><span class="label">notebook 03 · cell 4</span><code>train["n_words"] = train["text"].str.split().str.len()
+print(train.groupby("label")["n_words"].describe()[["mean", "50%", "max"]].round(1))
+
+ax = train["n_words"].clip(upper=60).plot.hist(bins=60, figsize=(8, 3.4), color="#2a6f97")
+ax.set_xlabel("words per tweet (60+ grouped)")
+ax.set_title("How long are the messages?")
+for side in ["top", "right"]:
+    ax.spines[side].set_visible(False)
+plt.tight_layout()
+plt.savefig(FIG / "eda_length.png", dpi=130)
+plt.show()</code></pre>
+<pre class="output"><code>                 mean   50%    max
+label
+damage           18.6  17.0   86.0
+help_offered     21.2  19.0   92.0
+not_actionable   18.0  16.0   99.0
+people_affected  19.3  17.0   65.0
+request          23.2  21.0  641.0</code></pre>
+<figure><img class="chart" src="img/eda_length.png" alt="Histogram of words per tweet; most tweets have 10 to 25 words."></figure>
+<p>Most messages are short: 10–25 words. <code>request</code> messages are a bit longer, and one is 641 words. Those come from the SMS/news source, not Twitter. Short texts mean each message has few words to go on, which is one reason this task is hard.</p>
+<div class="box idea"><span class="t">Look at the outlier</span>Run <code>train.loc[train["n_words"].idxmax(), "text"][:500]</code>. Outliers often reveal data problems. Here it is a long report, not a cry for help.</div>
+
+<h2>Question 4: which words go with which class?</h2>
+<p><b>Stop words</b> are very common words ("the", "and", "is") that appear everywhere and tell us nothing. We remove them for this count only. A <code>Counter</code> counts how often each word appears.</p>
+<pre><span class="label">notebook 03 · cell 5</span><code>STOP = set("""the a an and or of to in on for is are was were be been it this that with at by from as
+i you he she we they my our your their me us them his her its rt not no but so if just have has had do does
+did will would can could should all any some more most very via amp http https co t com www there here what
+who when where how than then too also up out about into over after before new one two get got""".split())
+
+def words(text):
+    t = re.sub(r"https?://\S+|@\w+", " ", text.lower())
+    return [w for w in re.findall(r"[a-z]{3,}", t) if w not in STOP]
+
+for cat in ORDER:
+    c = Counter(w for t in train.loc[train["label"] == cat, "text"] for w in words(t))
+    print(f"{cat:16s}", ", ".join(w for w, _ in c.most_common(12)))</code></pre>
+<pre class="output"><code>request          help, need, food, please, water, people, earthquake, aid, relief, hurricane, supplies, affected
+people_affected  people, death, toll, hurricane, dead, california, earthquake, killed, least, evacuation, irma, harvey
+damage           damage, hurricane, irma, destroyed, harvey, damaged, maria, homes, earthquake, puerto, power, rico
+help_offered     help, relief, hurricane, donate, victims, harvey, kerala, flood, affected, people, keralafloods, please
+not_actionable   hurricane, earthquake, irma, people, harvey, california, rubyph, help, prayers, affected, now, flood</code></pre>
+<div class="box why"><span class="t">Two kinds of words</span>
+<ul>
+<li><b>Meaningful words</b>: <i>need, food, water</i> (request); <i>death, killed, toll</i> (people affected); <i>destroyed, damaged</i> (damage); <i>donate, relief</i> (help offered); <i>prayers</i> (not actionable). The data makes sense.</li>
+<li><b>Event names</b>: <i>irma, harvey, maria, puerto rico, kerala, california</i>. These are hurricane names and places. They appear because big disasters produced many tweets. A model might learn "harvey → help_offered", a <b>shortcut</b> that is useless for a Nepal earthquake. This is why testing on an unseen disaster is so important: it exposes shortcuts.</li>
+</ul>
+Also notice <b>"help" is a top word in three classes</b>. "Please help us" (request) and "Help the victims, donate here" (help offered) share words. Expect the model to confuse these two.</div>
+
+<h2>Question 5: are the labels trustworthy?</h2>
+<p>Read real examples. This is the single most useful EDA habit. Use <code>random_state</code> so you see the same sample each time.</p>
+<pre><span class="label">notebook 03 · cell 6</span><code>for cat in ORDER:
+    print("\n#", cat)
+    for t in train[train["label"] == cat]["text"].sample(3, random_state=7):
+        print("  -", t[:120])</code></pre>
+<pre class="output"><code># request
+  - Food AND water on Route Freres, Jean-Paul street. Tents
+  - My grand father is one hundred and one years old, can the United Nations help me?
+  - MSF is providing emergency medical supplies and emergency shelter to the people most severely affected by the floods.
+
+# people_affected
+  - RT @WSJ: Greece began burying wildfire victims, which included 9-year-old twins and a priest
+  - äóì@CBSEveningNews: A massive 8.2 magnitude earthquake struck off the coast of Chile last night, killing six. ...
+  - UPDATED: 300 people die in earthquake between Iran and Iraq - https://t.co/M7tMarjG6t https://t.co/Ms78k0WcMJ
+
+# damage
+  - wilmingtoncoast is a home away from home for so many of us in the industry. Please copy and paste this link into your br
+  - Japan landslide buries homes, 27 dead - Sky News Australia http://t.co/vkjSv9r04N #AmbulanceNews
+  - ���He made me so proud': father of Alberta man killed in BC avalanche http://t.co/EOt7OBaq2Y
+
+# help_offered
+  - We're focused on recovery efforts after Irma - learn how the work continues, even after the storm has passed:… https://t
+  - Indian Red Cross Kerala calls for volunteers to set up an emergency response team which will be able to tackle crises su
+  - Traveling to Texas with @POTUS to further the @SBAgov recovery efforts from #HurricaneHarvey.
+
+# not_actionable
+  - Stop having forest fires or well cut off your aid. Wow.
+  - ICYMI: Collier County is under a local state of emergency. Continue gathering supplies and be ready for any sudden chang
+  - Australia issues #flood warning as mini #tornado hits http://t.co/IbamTU1D</code></pre>
+<div class="box warn"><span class="t">What you should notice</span>
+<ul>
+<li><b>Label noise:</b> "MSF is providing emergency medical supplies…" is labelled <code>request</code>, but it is really help being offered. "Father of man killed in avalanche" is labelled <code>damage</code>, but it is about a person. Humans disagree and make mistakes, and the model learns from these labels too. No model can be perfect on noisy labels.</li>
+<li><b>Garbled characters</b> like <code>äóì</code> and <code>���</code>: emoji and quotes broken by bad encoding in the original data. Our cleaning on page 4 removes them.</li>
+<li><b>Links, @mentions, RT</b> everywhere. Also removed on page 4.</li>
+</ul></div>
+
+<h2>Bonus: where does the data come from?</h2>
+<pre><span class="label">notebook 03 · cell 7</span><code>print(train["event"].value_counts().head(8))
+print("\nNumber of different events:", train["event"].nunique())</code></pre>
+<pre class="output"><code>event
+humaid_hurricane                    45078
+disaster_events                     13507
+humaid_fire                         11133
+humaid_flood                        11119
+humaid_earthquake                    8872
+2014_philippines_typhoon-hagupit     7279
+hurricane_irma                       3911
+hurricane_maria                      3902
+
+Number of different events: 58</code></pre>
+<p>Two things to understand:</p>
+<ul>
+<li><b>An "event" here is sometimes a group.</b> HumAID doesn't store the disaster name per tweet, so its 19 disasters (Hurricane Harvey, Kerala floods, the 2016 Ecuador earthquake…) sit in 4 groups by type. <code>disaster_events</code> is the mixed SMS/news source. So the 58 "events" cover more than 70 real disasters. Say "58 event groups" in your report.</li>
+<li><b>Hurricanes dominate</b> (45,078 HumAID hurricane tweets alone). That is why hurricane names show up in the top words.</li>
+</ul>
+
+<h2>Write your observations</h2>
+<p>Add a markdown cell at the end of your notebook. These become the EDA section of your report. Use your own words; here is the content:</p>
+<ol>
+<li>Classes are imbalanced: 55% not actionable, 6.5% request. → We will use macro-F1 and class weights.</li>
+<li>The Nepal test set has a different class mix (73% not actionable, only 92 requests). → Scores on Nepal will be lower and the request score will be unstable.</li>
+<li>Messages are short (median 16–21 words). → Few clues per message.</li>
+<li>Top words make sense per class, but disaster names (irma, harvey, kerala) also rank high. → Risk of shortcut learning; testing on an unseen disaster measures this.</li>
+<li>"help" is common in request, help_offered and not_actionable. → Expect confusion between request and help_offered.</li>
+<li>Reading samples shows label noise and garbled characters. → Clean the text; accept that a perfect score is impossible.</li>
+</ol>
+
+<h2>Check your understanding</h2>
+<div class="quiz">
+<details><summary>What is distribution shift, and where do you see it here?</summary>When the test data has a different mix or style than the training data. Nepal has 73% not-actionable vs 55% in training, and different vocabulary (Kathmandu, Gorkha). Real deployments always face this, which is why we test on an unseen event.</details>
+<details><summary>What is a "shortcut" feature? Give an example from our data.</summary>A feature that predicts the label in the training data for an accidental reason, not a real one. "harvey" predicts help_offered because Hurricane Harvey had many donation tweets, but it means nothing for Nepal.</details>
+<details><summary>Why read random examples instead of only looking at counts?</summary>Counts can't show label mistakes, garbled text or source quirks. Reading 3–10 examples per class takes minutes and reveals problems that would otherwise only show up as mysterious errors later.</details>
+<details><summary>Why use <code>random_state=7</code> in <code>sample()</code>?</summary>So the "random" sample is the same every time the notebook runs. That makes your results reproducible and lets you refer to specific examples in the report.</details>
+</div>
+
+<h2>Checklist</h2>
+<ul class="checklist">
+<li><label><input type="checkbox"> 3 charts saved in <code>reports/figures</code></label></li>
+<li><label><input type="checkbox"> I read examples from every class and found at least one mislabelled tweet myself</label></li>
+<li><label><input type="checkbox"> 6 observations written in my notebook</label></li>
+<li><label><input type="checkbox"> Ready to show EDA at the 14 Dec meeting</label></li>
+</ul>
+
+<div class="pager"></div>
+</main>
+</div>
+<script src="assets/guide.js"></script>
+</body>
+</html>
