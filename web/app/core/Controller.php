@@ -22,7 +22,7 @@ class Controller
         exit;
     }
 
-    // read a JSON request body (used by fetch() and the Java app)
+    // read a JSON request body (used by fetch() and the SMS gateway)
     protected function jsonInput()
     {
         $data = json_decode(file_get_contents('php://input'), true);

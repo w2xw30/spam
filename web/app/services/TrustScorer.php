@@ -1,7 +1,6 @@
 <?php
 // Trust score from 0 to 100. Starts at 50 and each signal adds or removes points.
 // A low score only flags the incident for checking. Nothing is ever deleted automatically.
-// The Java Relief Desk has the same signals (TrustScorer.java) and recalculates when new evidence comes in.
 class TrustScorer
 {
     const BASE = 50;

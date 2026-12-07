@@ -90,7 +90,7 @@ $canSeePrivate = Auth::is('coordinator', 'operator', 'admin');
                     </div>
                     <div class="button-row">
                         <?php foreach ($nextStatuses as $s): ?>
-                            <?php if ($s === 'assigned') continue; // assigning is done in the Relief Desk ?>
+                            <?php if ($s === 'assigned') continue; // assigning is done in the Admin Desk ?>
                             <button type="submit" name="status" value="<?= $s ?>" class="<?= $s === 'fake' ? 'danger' : ($s === 'verified' ? '' : 'secondary') ?>">
                                 <?= $s === 'fake' ? 'Mark fake' : ($s === 'new' ? 'Reopen' : e(label($s))) ?>
                             </button>
@@ -98,7 +98,7 @@ $canSeePrivate = Auth::is('coordinator', 'operator', 'admin');
                     </div>
                 </form>
                 <?php if (in_array('assigned', $nextStatuses)): ?>
-                    <p class="small muted">Assign a team from the Relief Desk app.</p>
+                    <p class="small muted">Assign a team from the Admin Desk app.</p>
                 <?php endif; ?>
             </div>
         <?php endif; ?>

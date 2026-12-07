@@ -1,4 +1,4 @@
--- Sahayog database. Shared by the PHP website and the Java Relief Desk.
+-- Sahayog database. Shared by the PHP website and the Java Admin Desk.
 -- Run order: schema.sql, seed_places.sql, seed_demo.sql
 
 DROP DATABASE IF EXISTS sahayog;

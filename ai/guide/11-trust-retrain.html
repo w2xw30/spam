@@ -121,7 +121,7 @@ foreach ($cases as $name =&gt; $changes) {
 new account, plain request   trust  50  no signals
 trusted volunteer in zone    trust 100  phone/email verified (+10); account older than 30 days (+5); 2 earlier reports verified (+10); inside an active disaster zone (+10); 3 similar reports from others (+15)
 outside any disaster zone    trust  45  phone/email verified (+10); outside all active disaster zones (-15)</code></pre>
-<p>The Java Relief Desk shows exactly this breakdown in its "trust score panel" (the brief's <code>TrustSignal</code> interface and <code>TrustScorer</code> class in Java do the same thing, which nicely demonstrates the Open/Closed principle). The PHP and Java teams must agree on the same signals and points; this table is the contract.</p>
+<p>The website's incident page shows exactly this breakdown, so a coordinator can see why a score is low. The trust score is calculated only in PHP; the Java Admin Desk just shows the number it reads from the database.</p>
 
 <h2>Part 2: Learn the trust weights (later)</h2>
 <p>After some weeks of use (or a realistic simulation with your team), coordinators will have marked reports as <b>verified</b> or <b>fake</b>. With at least ~200 labelled reports you can let Logistic Regression learn the weights instead of guessing them. It's the same algorithm as page 1, with signals as features instead of words.</p>

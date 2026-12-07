@@ -3,7 +3,7 @@
 class ApiController extends Controller
 {
     // POST /api/classify  {"text": "..."}  -> analysis only, nothing saved
-    // Used by the report page (live suggestion) and the Java hotline screen.
+    // Used by the report page (live suggestion).
     public function classify()
     {
         if (RateLimiter::tooMany('classify:' . client_ip(), 120, 1)) {
@@ -30,27 +30,6 @@ class ApiController extends Controller
             $this->json(['error' => 'from and text (5-1000 characters) are required'], 422);
         }
         $result = IntakeService::submit($text, 'sms', ['contact_phone' => $from]);
-        $this->json($this->summary($result), 201);
-    }
-
-    // POST /api/hotline  header X-Api-Key, body {"text", "caller_name", "caller_phone", "operator_id"}
-    // The Java Relief Desk sends what a caller said.
-    public function hotline()
-    {
-        $this->requireApiKey();
-        $data = $this->jsonInput();
-        $text = trim((string)($data['text'] ?? ''));
-        if (mb_strlen($text) < 5 || mb_strlen($text) > 1000) {
-            $this->json(['error' => 'text must be 5 to 1000 characters'], 422);
-        }
-        $result = IntakeService::submit($text, 'hotline', [
-            'contact_name' => mb_substr(trim((string)($data['caller_name'] ?? '')), 0, 100) ?: null,
-            'contact_phone' => preg_replace('/[^0-9+]/', '', (string)($data['caller_phone'] ?? '')) ?: null,
-        ]);
-        if (!empty($data['operator_id'])) {
-            Database::query('INSERT INTO audit_log (user_id, action, entity, entity_id, ip) VALUES (?, ?, ?, ?, ?)',
-                [(int)$data['operator_id'], 'hotline_entry', 'incident', $result['incident_id'], client_ip()]);
-        }
         $this->json($this->summary($result), 201);
     }
 

@@ -403,7 +403,7 @@ foreach ($pairs as [$a, $b]) {
 <div class="box why"><span class="t">Choosing the threshold</span>0.2 was chosen by looking at example pairs like these. For the report, do it properly: write 30 pairs of messages (15 true duplicates, 15 not), compute their similarity, and pick the threshold that separates them best. Show it as a small table or chart. And remember: merging is a <b>suggestion</b> to the coordinator ("possible duplicate of #123"), who can undo it.</div>
 
 <h2>Part 5: One endpoint for everything</h2>
-<p>The hotline screen in the Java Relief Desk and the website both need the full picture. <code>ai/php/analyse.php</code> combines the classifier and all the rules:</p>
+<p>The report form and the intake pipeline both need the full picture. <code>ai/php/analyse.php</code> combines the classifier and all the rules:</p>
 <pre><span class="label">file php/analyse.php</span><code>&lt;?php
 // POST /api/analyse   body: {"text": "..."}   -&gt;   everything the AI knows about one message
 declare(strict_types=1);

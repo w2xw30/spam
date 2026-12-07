@@ -87,6 +87,6 @@ $maxCategory = max(array_column($byCategory, 'n') ?: [1]);
                 </table>
             </div>
         <?php endif; ?>
-        <p class="small muted">Stock is managed in the Relief Desk app.</p>
+        <p class="small muted">Stock is managed in the Admin Desk app.</p>
     </div>
 </div>

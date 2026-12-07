@@ -1,9 +1,0 @@
-sahayog\trust\TrustSignalsTest.class
-sahayog\trust\TrustScorerTest.class
-sahayog\model\StatusTest.class
-sahayog\service\ReportServiceTest.class
-sahayog\strategy\AssignmentStrategyTest.class
-sahayog\model\HelpRequestTest.class
-sahayog\service\DatabaseIntegrationTest.class
-sahayog\model\IncidentPriorityTest.class
-sahayog\model\SupplyTest.class

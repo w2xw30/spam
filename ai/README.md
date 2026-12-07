@@ -83,4 +83,4 @@ Charts are in `reports/figures/`: class counts, message length, top words per cl
 | People count | regular expressions | `TextRules::peopleCount()` |
 | Place | exact + fuzzy (levenshtein) match on 822 places | `PlaceMatcher.php` |
 | Duplicates | same place + open in last 48 h + same need + word overlap (Jaccard) | `DuplicateFinder.php` |
-| Trust score | weighted signals, starts at 50 | `TrustScorer.php` / `TrustScorer.java` |
+| Trust score | weighted signals, starts at 50 | `web/app/services/TrustScorer.php` |

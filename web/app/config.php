@@ -12,7 +12,7 @@ return [
     // show full errors while developing, hide them on the real server
     'debug' => true,
 
-    // the SMS gateway and the Java Relief Desk send this key in the X-Api-Key header
+    // the SMS gateway sends this key in the X-Api-Key header
     'api_key' => 'dev-sahayog-key-change-me',
 
     'upload_max_bytes' => 3 * 1024 * 1024,

@@ -54,10 +54,9 @@ $router->get('/admin/feedback', 'AdminController@feedback', ['admin']);
 $router->get('/admin/feedback/export', 'AdminController@feedbackCsv', ['admin']);
 $router->get('/admin/audit', 'AdminController@audit', ['admin']);
 
-// JSON API (used by fetch() on our pages, the SMS gateway and the Java Relief Desk)
+// JSON API (used by fetch() on our pages and the SMS gateway)
 $router->post('/api/classify', 'ApiController@classify', [], false);
 $router->post('/api/sms', 'ApiController@sms', [], false);
-$router->post('/api/hotline', 'ApiController@hotline', [], false);
 $router->get('/api/map', 'ApiController@map');
 
 return $router;

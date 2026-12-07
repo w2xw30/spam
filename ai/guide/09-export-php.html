@@ -12,7 +12,7 @@
 <main>
 
 <h1>9. Put the model inside Sahayog (PHP)</h1>
-<p class="lead">Save the trained model as a JSON file, re-implement prediction in PHP, prove that PHP and Python give identical answers, and expose it as an API for the website and the Java Relief Desk.</p>
+<p class="lead">Save the trained model as a JSON file, re-implement prediction in PHP, prove that PHP and Python give identical answers, and expose it as an API for the website.</p>
 <div class="meta"><span>Time: about 1 week, with the PHP team</span><span>Notebook: 09_export.ipynb</span><span>Deadline: 28 Dec (MVP)</span><span>Rubric: end-to-end, deployed, API integration, interactive prediction</span></div>
 
 <h2>Why export instead of running Python on the server?</h2>
@@ -304,7 +304,7 @@ PASS</code></pre>
 <b>Label mismatches but no cleaning mismatches</b>: usually the class order. PHP must use <code>classes</code> from the JSON, never a hard-coded list.</div>
 
 <h2>Step 5: The API endpoint</h2>
-<p>An <b>API</b> (Application Programming Interface) is a URL that programs call instead of people. Both the website's JavaScript and the Java Relief Desk send a message's text and get JSON back. This is the minimal version; in the team's MVC app it becomes an action of an API controller, using the router, plus authentication (session for the website, an API key for Java) and rate limiting.</p>
+<p>An <b>API</b> (Application Programming Interface) is a URL that programs call instead of people. The website's JavaScript sends a message's text and gets JSON back. This is the minimal version; in the team's MVC app it becomes an action of an API controller, using the router, plus authentication (session for the website, an API key for the SMS gateway) and rate limiting.</p>
 <pre><span class="label">file php/classify.php</span><code>&lt;?php
 // POST /api/classify   body: {"text": "..."}   -&gt;   JSON prediction
 // In your MVC app this becomes an action in an ApiController; the logic is the same.
@@ -375,32 +375,8 @@ box.addEventListener("input", () => {
   }, 400);
 });</code></pre>
 
-<h3>Java Relief Desk client</h3>
-<p>The OODP team's <code>AiClient</code> calls the same endpoint with Java's built-in <code>HttpClient</code>:</p>
-<pre><span class="label">Java · AiClient.java</span><code>public class AiClient {
-    private final HttpClient http = HttpClient.newHttpClient();
-    private final String url;        // e.g. "https://server/api/classify", from AppConfig
-    private final String apiKey;
-
-    public AiClient(String url, String apiKey) { this.url = url; this.apiKey = apiKey; }
-
-    public String classify(String text) throws IOException, InterruptedException {
-        String body = "{\"text\":" + jsonString(text) + "}";
-        HttpRequest req = HttpRequest.newBuilder(URI.create(url))
-                .header("Content-Type", "application/json")
-                .header("X-API-Key", apiKey)
-                .timeout(Duration.ofSeconds(5))
-                .POST(HttpRequest.BodyPublishers.ofString(body))
-                .build();
-        HttpResponse&lt;String&gt; res = http.send(req, HttpResponse.BodyHandlers.ofString());
-        if (res.statusCode() != 200) throw new IOException("AI service returned " + res.statusCode());
-        return res.body();           // parse with a JSON library, or a small hand-written parser
-    }
-
-    private static String jsonString(String s) {
-        return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\"";
-    }
-}</code></pre>
+<h3>What about the Java app?</h3>
+<p>The Java Admin Desk does not call the AI. The website classifies every message when it arrives and saves the result in the database (the <code>predictions</code> table below). The Java app reads those saved results over JDBC. So there is only one place where the model runs, and both apps always show the same answer.</p>
 
 <h3>Store every prediction</h3>
 <p>The team brief's <code>predictions</code> table records what the AI said, so you can measure it later and retrain from corrections:</p>

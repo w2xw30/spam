@@ -5,7 +5,7 @@ class Incident
     const URGENCIES = ['critical', 'high', 'medium', 'low'];
     const STATUSES = ['new', 'verified', 'assigned', 'on_the_way', 'resolved', 'fake'];
 
-    // which status can follow which (same rules as Status.java in the Relief Desk)
+    // which status can follow which (same rules as Status.java in the Admin Desk)
     const NEXT_STATUS = [
         'new' => ['verified', 'fake'],
         'verified' => ['assigned', 'resolved', 'fake'],

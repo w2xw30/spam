@@ -7,7 +7,7 @@ Messages about disasters arrive from many channels: the website, SMS, pasted soc
 | Part | Folder | Built with | Owner |
 |---|---|---|---|
 | Website (reporters, volunteers, coordinators, admin) | `web/` | PHP 8 MVC (no framework), MySQL, PDO, vanilla JS, Leaflet | Ishan |
-| Relief Desk (desktop app for coordinators and hotline operators) | `desk/` | Java 17, Swing, JDBC, JUnit 5, Maven | Samyak |
+| Admin Desk (desktop app for admins and coordinators) | `desk/` | Java 17, Swing, JDBC, JUnit 5, Maven | Samyak |
 | Message classifier | `ai/` | Python, pandas, scikit-learn | Bishesh |
 | Shared database | `database/` | MySQL / MariaDB | everyone |
 
@@ -15,16 +15,15 @@ Messages about disasters arrive from many channels: the website, SMS, pasted soc
 
 ```
  website form ─┐
- SMS (/api/sms) ┼──> PHP IntakeService ──> MySQL <── JDBC ── Java Relief Desk
- bulk paste ────┤      │ Classifier (model JSON)            │
- hotline ───────┘      │ rules, places, duplicates, trust   │
-   (Java calls /api/hotline) <──────────────────────────────┘
+ SMS (/api/sms) ┼──> PHP IntakeService ──> MySQL <── JDBC ── Java Admin Desk
+ bulk paste ────┘      │ Classifier (model JSON)
+                       │ rules, places, duplicates, trust
                        ▲
    ai/src/train.py ────┘ exports web/storage/model/sahayog_model.json
 ```
 
 - The model is trained in Python and exported to JSON. PHP runs the same maths, so no Python is needed on the server. `php web/scripts/check_model.php` shows that PHP and Python give the same probabilities.
-- The Java app reads and writes the same database over JDBC. For AI, it calls the PHP API, so both apps always agree.
+- The Java Admin Desk reads and writes the same database over JDBC. It does not run the AI itself: the website classifies and scores every message, and the desk works on the results (verify, assign a team, manage supplies).
 
 ## Setup (Windows + XAMPP)
 
@@ -35,15 +34,15 @@ Messages about disasters arrive from many channels: the website, SMS, pasted soc
    ```
    C:\xampp\php\php.exe -S 127.0.0.1:8000 -t web/public web/public/index.php
    ```
-   Open http://127.0.0.1:8000. Use `127.0.0.1`, not `localhost`: on Windows, `php -S localhost` only listens on IPv6 and the Java app cannot reach it.
-   (Or with Apache: put the project in `C:\xampp\htdocs\sahayog` and open http://localhost/sahayog/web/public/. Then set `api.base` in `desk/config.properties` to that address.)
-4. Open `desk/` in IntelliJ as a Maven project and run `sahayog.App`. The working directory must be `desk/` so it finds `config.properties`.
+   Open http://127.0.0.1:8000.
+   (Or with Apache: put the project in `C:\xampp\htdocs\sahayog` and open http://localhost/sahayog/web/public/.)
+4. Open the `desk/` folder in IntelliJ (File → Open → `desk`, it is a Maven project) and run `sahayog.App`. The working directory must be `desk/` so it finds `config.properties`.
 5. Optional, for photo resizing and duplicate-photo detection: in `C:\xampp\php\php.ini` remove the `;` in front of `extension=gd`, then restart. Without GD, photos are still saved, but only exact copies are detected.
 
 ### If something does not work
 
 - **The AI box says "not available" or pages show an error:** MySQL is not running. Start it in XAMPP. The AI needs the database to look up places. The details are in `web/storage/logs/error.log`.
-- **The Relief Desk cannot reach the AI or hotline:** the website must run on `127.0.0.1:8000`, or you must change `api.base` in `desk/config.properties`.
+- **The Admin Desk says "Cannot reach the database":** MySQL is not running, or the settings in `desk/config.properties` are wrong.
 
 ### Demo accounts
 
@@ -51,9 +50,9 @@ Every account uses the password `Sahayog@123`.
 
 | Email | Role | Can use |
 |---|---|---|
-| admin@sahayog.test | admin | everything, plus the Admin pages |
-| coordinator@sahayog.test | coordinator | website and Relief Desk: verify, assign, supplies |
-| operator@sahayog.test | operator | Relief Desk hotline, bulk paste |
+| admin@sahayog.test | admin | everything, plus the Admin pages and the Admin Desk |
+| coordinator@sahayog.test | coordinator | website and Admin Desk: verify, assign, supplies |
+| operator@sahayog.test | operator | bulk paste on the website |
 | volunteer@sahayog.test | volunteer | My tasks, confirm on the ground |
 | reporter@sahayog.test | reporter | report, my reports |
 
@@ -70,7 +69,7 @@ curl -X POST http://127.0.0.1:8000/api/sms -H "Content-Type: application/json" -
 
 | What | Command | Result now |
 |---|---|---|
-| Java unit + database tests | `mvn test` in `desk/` (or right-click `src/test/java` in IntelliJ → Run tests) | 51 tests pass |
+| Java unit + database tests | `mvn test` in `desk/` (or right-click `src/test/java` in IntelliJ → Run tests) | 28 tests pass |
 | PHP model = Python model | `php web/scripts/check_model.php` | 6/6 sentences match exactly (probabilities and rule) |
 | AI evaluation | `python src/train.py` in `ai/` | see `ai/README.md` |
 
@@ -89,13 +88,12 @@ The two database tests in `DatabaseIntegrationTest` need MySQL running. If it is
 - Dashboard built on an SQL view and a CTE.
 - Admin pages for users, organisations, disaster zones, moderation, AI feedback export and the audit log.
 
-**Relief Desk.** Login with the website's passwords (bcrypt). It has:
+**Admin Desk.** A separate login window that only lets admins and coordinators in (the website's passwords, bcrypt). It has:
 
-- A triage queue (`PriorityQueue` + `Comparator`).
+- A triage queue (`PriorityQueue` + `Comparator`) with CSV export.
 - An incident window with status changes (enum rules plus optimistic locking).
-- Team assignment with three strategies, safe when two coordinators click at once.
-- Supplies sent in one transaction (all or nothing), with low-stock alerts and CSV import.
-- Trust breakdown and recalculation, hotline screen, teams, and a situation report (2D array) with CSV export.
+- Team assignment with two strategies (nearest, least busy), safe when two coordinators click at once.
+- Teams (mark available or not) and supplies (add stock, send out, low-stock warning).
 
 **AI.**
 
@@ -118,5 +116,5 @@ ai/         Python: prepare data, EDA, train, export, retrain (see ai/README.md)
 database/   schema.sql (tables, view, indexes), seeds, setup.bat
 web/        app/core (router, DB, auth, CSRF), app/controllers, app/models,
             app/services (AI pipeline), app/views, public/ (only folder the browser can reach)
-desk/       src/main/java/sahayog/{model, trust, strategy, db, service, ui}, src/test/java
+desk/       src/main/java/sahayog/{model, strategy, db, service, ui}, src/test/java
 ```
